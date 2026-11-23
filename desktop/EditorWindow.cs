@@ -29,12 +29,10 @@ class EditorWindow : Form {
             fullscreen = true;
             WindowState = FormWindowState.Normal;
             FormBorderStyle = FormBorderStyle.None;
-            Padding = Padding.Empty;
             Bounds = screen.Bounds;
         } else {
             fullscreen = false;
             FormBorderStyle = FormBorderStyle.Sizable;
-            Padding = new Padding(0,3,0,0);
             WindowState = FormWindowState.Normal;
             Bounds = previousBounds;
             WindowState = previousState;
@@ -42,6 +40,23 @@ class EditorWindow : Form {
         Post(new { action="windowState", fullscreen=fullscreen, pinned=TopMost });
     }
     const string Page = "https://xmarkdown.local/index.html";
+
+    // Nominal metrics in this file are designed at 96 DPI. The process is per-monitor
+    // DPI aware (desktop/app.manifest), so a scaled display needs these values scaled
+    // as well; otherwise the content would be laid out for 96 DPI inside a native
+    // window and clipped. On a DPI-unaware process ScreenDpi() reports 96 and the
+    // factors stay 1.
+    static readonly int dpi = ScreenDpi();
+    static int ScreenDpi(){using(var screen=Graphics.FromHwnd(IntPtr.Zero))return (int)screen.DpiX;}
+    static int Scaled(int value){return (int)Math.Round(value*dpi/96.0);}
+
+    // A 1180x780 design at 150% needs 1770x1170 pixels, which does not fit a
+    // 1366x768 or 1920x1080 screen once Windows scales it up. Keep the window
+    // inside the working area so the layout is never cut off.
+    static Size FitToScreen(int width, int height){
+        Rectangle area = Screen.PrimaryScreen.WorkingArea;
+        return new Size(Math.Min(width, area.Width), Math.Min(height, area.Height));
+    }
 
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
@@ -63,7 +78,7 @@ class EditorWindow : Form {
     static extern IntPtr SendMessage(IntPtr hwnd,int msg,IntPtr wp,IntPtr lp);
 
     protected override void WndProc(ref Message m) {
-        const int WM_NCCALCSIZE = 0x83, WM_NCHITTEST = 0x84;
+        const int WM_NCCALCSIZE = 0x83;
         if (m.Msg == WM_NCCALCSIZE && m.WParam != IntPtr.Zero) {
             int top = Marshal.ReadInt32(m.LParam, 4);
             base.WndProc(ref m);
@@ -75,11 +90,6 @@ class EditorWindow : Form {
             return;
         }
         base.WndProc(ref m);
-        if (m.Msg == WM_NCHITTEST && WindowState == FormWindowState.Normal && m.Result.ToInt32() == 1) {
-            int packed = unchecked((int)m.LParam.ToInt64());
-            Point point = PointToClient(new Point((short)packed, (short)(packed >> 16)));
-            if (point.Y >= 0 && point.Y < Padding.Top) m.Result = new IntPtr(12);
-        }
     }
     [STAThread] static void Main(string[] args) {
         Application.EnableVisualStyles();
@@ -87,12 +97,13 @@ class EditorWindow : Form {
     }
     EditorWindow(string document) {
         initial = document;
-        Text = "X Markdown"; Width = 1180; Height = 780; MinimumSize = new Size(600,420);
+        Text = "X Markdown";
+        Size size = FitToScreen(Scaled(1180), Scaled(780));
+        Width = size.Width; Height = size.Height;
+        MinimumSize = new Size(Math.Min(Scaled(600), size.Width), Math.Min(Scaled(420), size.Height));
         BackColor = Color.FromArgb(29,30,35);
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition = FormStartPosition.CenterScreen;
-        Padding = new Padding(0, 3, 0, 0);
-        Resize += delegate { Padding = WindowState==FormWindowState.Maximized || fullscreen ? Padding.Empty : new Padding(0,3,0,0); };
         web.DefaultBackgroundColor = BackColor;
         web.Dock = DockStyle.Fill; Controls.Add(web);
         Shown += async delegate {
@@ -212,6 +223,14 @@ class EditorWindow : Form {
                 ReleaseCapture();
                 int command=action=="dragWindow"?0xf012:action=="moveWindow"?0xf010:0xf000;
                 SendMessage(Handle,0x112,new IntPtr(command),IntPtr.Zero);return;
+            }
+            // The page owns the top strip (see desktop/resizer.js) so a modal backdrop can
+            // dim it together with the rest of the document; hand the drag to Windows as
+            // a native top-border resize.
+            if(action=="resizeTop"){
+                if(fullscreen)return;
+                ReleaseCapture();
+                SendMessage(Handle,0xA1,new IntPtr(12),IntPtr.Zero);return;
             }
             if(action=="minimize"){WindowState=FormWindowState.Minimized;return;}
             if(action=="maximize"){if(fullscreen){ToggleFullscreen();return;}WindowState=WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;return;}

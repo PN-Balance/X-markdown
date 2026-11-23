@@ -8,6 +8,7 @@ for(const file of ['editor','highlight']){
 }
 const html=fs.readFileSync('desktop/index.template.html','utf8').replace('{{VERSION}}',version);
 fs.copyFileSync('desktop/appearance.css',ui+'/appearance.css');
+fs.copyFileSync('desktop/resizer.js',ui+'/resizer.js');
 
 fs.writeFileSync(ui+'/index.html',html);
 for(const [src,dst] of [
