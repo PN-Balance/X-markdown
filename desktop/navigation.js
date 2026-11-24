@@ -189,6 +189,7 @@ export function installNavigation({source,preview,preparePrint}){
     item('下一步','e72a',()=>post('navigate',{step:1,text:source.value}),!forward||container!==document.body);
     item('复制','e8c8',()=>navigator.clipboard.writeText(selection),!selection);
     item('粘贴','e77f',async()=>{const value=await navigator.clipboard.readText();focusTarget.focus();document.execCommand('insertText',false,value)},!editable);
+    item('刷新','e72c',()=>post('reload',{text:source.value}),!file);
     const favs=stored('favoriteFiles'),favorite=file&&favs.some(p=>pathKey(p)===pathKey(file));
     item(favorite?'取消收藏':'收藏文件','e734',toggleStar,!file);
     const group=document.createElement('div'),sub=document.createElement('div');

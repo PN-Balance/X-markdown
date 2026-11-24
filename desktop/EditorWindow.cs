@@ -19,6 +19,10 @@ class EditorWindow : Form {
     string path, initial, newline = Environment.NewLine;
     Encoding encoding = new UTF8Encoding(false, true);
     bool dirty, closing, fullscreen;
+    // Polls the open document so edits made by another program show up here.
+    readonly Timer watch = new Timer { Interval = 1000 };
+    DateTime stamp; long fileSize;
+    bool externalSeen;
     Rectangle previousBounds;
     FormWindowState previousState;
     void ToggleFullscreen() {
@@ -106,6 +110,8 @@ class EditorWindow : Form {
         StartPosition = FormStartPosition.CenterScreen;
         web.DefaultBackgroundColor = BackColor;
         web.Dock = DockStyle.Fill; Controls.Add(web);
+        watch.Tick += delegate { PollFile(); };
+        watch.Start();
         Shown += async delegate {
             try {
                 string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"X Markdown","WebView");
@@ -144,15 +150,22 @@ class EditorWindow : Form {
         finally{pendingChoice=null;}
     }
     void Post(object value){web.CoreWebView2.PostWebMessageAsJson(json.Serialize(value));}
-    void Open(string next,int index=-1){
-        byte[] bytes=File.ReadAllBytes(next);
-        Encoding detected;
+    string ReadFile(string file){
+        byte[] bytes=File.ReadAllBytes(file);
+        bool bom = bytes.Length>=3 && bytes[0]==239 && bytes[1]==187 && bytes[2]==191;
         string text;
         using(var reader=new StreamReader(new MemoryStream(bytes),new UTF8Encoding(false,true),true)){
-            text=reader.ReadToEnd();detected=reader.CurrentEncoding;
+            text=reader.ReadToEnd();
+            encoding = reader.CurrentEncoding.CodePage==65001 ? new UTF8Encoding(bom,true) : reader.CurrentEncoding;
         }
-        bool bom = bytes.Length>=3 && bytes[0]==239 && bytes[1]==187 && bytes[2]==191;
-        encoding = detected.CodePage==65001 ? new UTF8Encoding(bom,true) : detected;
+        return text;
+    }
+    void Remember(){
+        try{ var info=new FileInfo(path); stamp=info.LastWriteTimeUtc; fileSize=info.Length; externalSeen=false; }
+        catch{ stamp=DateTime.MinValue; fileSize=-1; }
+    }
+    void Open(string next,int index=-1){
+        string text=ReadFile(next);
         newline=text.Contains("\r\n")?"\r\n":text.Contains("\n")?"\n":Environment.NewLine;
         path=next;dirty=false;Text=Path.GetFileName(path)+" · X Markdown";
         if(index>=0)visitIndex=index;
@@ -160,7 +173,35 @@ class EditorWindow : Form {
             visits.RemoveRange(visitIndex+1,visits.Count-visitIndex-1);
             visits.Add(next);visitIndex=visits.Count-1;
         }
-        Post(new {action="load",name=Path.GetFileName(path),path=path,text=text,back=visitIndex>0,forward=visitIndex<visits.Count-1});
+        Remember();
+        Post(new {action="load",name=Path.GetFileName(path),path=path,text=text,back=visitIndex>0,forward=visitIndex<visits.Count-1,external=false});
+    }
+    // Re-reads the open file from disk without touching the visit history.
+    void Reload(){
+        if(path==null)return;
+        string text;
+        try{ text=ReadFile(path); }catch(Exception){ return; }
+        newline=text.Contains("\r\n")?"\r\n":text.Contains("\n")?"\n":Environment.NewLine;
+        dirty=false;Text=Path.GetFileName(path)+" · X Markdown";
+        Remember();
+        Post(new {action="load",name=Path.GetFileName(path),path=path,text=text,back=visitIndex>0,forward=visitIndex<visits.Count-1,external=true});
+    }
+    // Another program touched the file: reload when it is safe, otherwise just tell the page.
+    void PollFile(){
+        if(path==null || closing)return;
+        DateTime when; long size;
+        try{ var info=new FileInfo(path); when=info.LastWriteTimeUtc; size=info.Length; }
+        catch{ return; }
+        if(when==stamp && size==fileSize)return;
+        if(dirty){
+            if(!externalSeen){
+                externalSeen=true;
+                Text=Path.GetFileName(path)+" · X Markdown（已被外部修改）";
+                if(web.CoreWebView2!=null)Post(new {action="external"});
+            }
+            return;
+        }
+        Reload();
     }
     bool Save(string text,bool asNew){
         string next=path;
@@ -172,7 +213,7 @@ class EditorWindow : Form {
             File.WriteAllText(temp,text.Replace("\r\n","\n").Replace("\n",newline),encoding);
             if(File.Exists(next))File.Replace(temp,next,null);else File.Move(temp,next);
         } finally {if(File.Exists(temp))File.Delete(temp);}
-        path=next;dirty=false;Text=Path.GetFileName(path)+" · X Markdown";return true;
+        path=next;dirty=false;Text=Path.GetFileName(path)+" · X Markdown";Remember();return true;
     }
     void OpenWebLink(string address){
         Uri uri;
@@ -284,6 +325,14 @@ class EditorWindow : Form {
                 if(fullscreen)ToggleFullscreen();
                 path=null;dirty=false;encoding=new UTF8Encoding(false,true);newline=Environment.NewLine;
                 Text="X Markdown";Post(new {action="closed"});return;
+            }
+            if(action=="reload"){
+                if(path==null)return;
+                if(dirty){
+                    var answer=await Prompt();
+                    if(answer==DialogResult.Cancel || (answer==DialogResult.Yes && !Save(text,false)))return;
+                }
+                Reload();return;
             }
             if(action=="open")using(var dlg=new OpenFileDialog{Filter="Markdown|*.md;*.markdown;*.txt|所有文件|*.*"}){
                 if(dlg.ShowDialog(this)!=DialogResult.OK)return;

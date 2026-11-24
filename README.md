@@ -4,13 +4,13 @@
 
 作者 **PNBlance**。
 
-轻量的 Windows x64 Markdown 查看与编辑器。可以直接阅读文件，也可以在分栏中编辑源码、查看实时预览。正式版 **1.0.1** 的安装包约 **2.44 MB**，使用系统的 Microsoft Edge WebView2 Runtime。
+轻量的 Windows x64 Markdown 查看与编辑器。可以直接阅读文件，也可以在分栏中编辑源码、查看实时预览。正式版 **1.0.2** 的安装包约 **2.44 MB**，使用系统的 Microsoft Edge WebView2 Runtime。
 
 ## 快速开始
 
-1. 下载 [X Markdown 1.0.1 安装包](./X-markdown-Setup.exe)。
+1. 下载 [X Markdown 1.0.2 安装包](./X-markdown-Setup.exe)。
 2. 双击安装包，选择安装位置，完成后启动 **X Markdown**。
-3. 按 **Ctrl+O** 打开 Markdown 文件，或直接输入新笔记。按 **F2** 并排查看源码和实时预览，按 **Ctrl+S** 保存。**F1** 切换为源码，**F3** 切换为预览。
+3. 按 **Ctrl+O** 打开 Markdown 文件，或直接输入新笔记。按 **F3** 并排查看源码和实时预览，按 **Ctrl+S** 保存。**F2** 切换为源码，**F4** 切换为预览，**F5** 重新读取磁盘上的文件。
 
 ## 项目结构
 
