@@ -121,7 +121,9 @@ body,#prefs kbd,#fileMenu kbd{font-family:-apple-system,BlinkMacSystemFont,"Sego
 #contextActions{margin:0;inset:auto;padding:5px;min-width:168px}
 #contextActions button,.library-list button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:8px 10px}
 #contextActions button:disabled{opacity:.4}.library-list button:hover,#contextActions button:enabled:hover{background:color-mix(in srgb,var(--accent) 16%,var(--panel))}
-#contextActions i,.library-list i{font:14px "Segoe Fluent Icons","Segoe MDL2 Assets";color:var(--muted)}
+/* Fixed icon box: glyphs have different advance widths, so without it the label
+   start shifts per row (e.g. a 8px-wide refresh glyph pulled its text 7px left). */
+#contextActions i,.library-list i{font:14px "Segoe Fluent Icons","Segoe MDL2 Assets";color:var(--muted);flex:none;width:16px;display:inline-flex;align-items:center;justify-content:center}
 .library-list{padding:8px;max-height:55vh;overflow:auto}.library-list small,.library-list span{overflow:hidden;text-overflow:ellipsis}.library-list small{color:var(--muted);margin-left:auto}.library-list p{padding:8px;color:var(--muted)}
 .address{display:flex;gap:6px;padding:10px}.address input{flex:1;min-width:0;background:var(--base);border:1px solid var(--line);color:var(--ink);padding:6px;border-radius:5px}
 @media(min-width:961px) and (max-width:1350px){header{grid-template-columns:1fr minmax(80px,140px) 1fr}header .brand{font-size:0}header .tools{gap:1px}.tools button{padding-inline:5px}}
@@ -305,5 +307,13 @@ body,#prefs kbd,#fileMenu kbd{font-family:-apple-system,BlinkMacSystemFont,"Sego
 .about-info{display:grid;grid-template-columns:auto 1fr;gap:12px 18px;align-items:center}
 .about-info dt{color:var(--muted)}
 .about-info dd{margin:0}
+.about-intro{margin:0 0 18px;color:var(--muted);line-height:1.75}
+.about-links{display:grid;gap:8px;margin-top:18px}
+.about-link{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;color:var(--ink);text-decoration:none;background:color-mix(in srgb,var(--accent) 8%,var(--panel))}
+.about-link:hover{background:color-mix(in srgb,var(--accent) 18%,var(--panel))}
+.about-link:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.about-link svg{width:20px;height:20px;flex:none;fill:currentColor;opacity:.9}
+.about-link .detail{display:grid;gap:2px;min-width:0}
+.about-link small{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 .about-brand{display:flex;align-items:center;gap:14px;margin-bottom:20px}.prefContent .about-brand h3{margin:0}

@@ -169,6 +169,7 @@ preview.addEventListener('change',event=>{
 });
 function render(force=false){
   const text=source.value;
+  parser.set({breaks:enabled('breaks')});
   el('count').textContent=text.split('\n').length+' 行';
   if(mode==='source'&&force!==true) return;
   const front=enabled('metadata') && /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(text);
@@ -241,11 +242,26 @@ chrome.webview.addEventListener('message',({data})=>{
     source.value='';version++;clearTimeout(timer);el('filename').textContent='';el('status').textContent='';
     view('split');render();source.focus();return;
   }
-  if(data.action==='load'){source.value=data.text;version++;el('filename').textContent=data.name;el('status').textContent='';view('preview',true)}
+  if(data.action==='load'){
+    if(data.external){
+      // Reload triggered by an external edit: keep the view mode and scroll position.
+      const top=el('preview').scrollTop,sourceTop=source.scrollTop;
+      source.value=data.text;version++;el('filename').textContent=data.name;
+      el('status').textContent='已从磁盘重新载入';render(true);
+      el('preview').scrollTop=top;source.scrollTop=sourceTop;return;
+    }
+    source.value=data.text;version++;el('filename').textContent=data.name;el('status').textContent='';view('preview',true);return;
+  }
+  if(data.action==='external'){el('status').textContent='文件已被外部修改';return;}
   if(data.action==='saved' && data.version===version){el('filename').textContent=data.name;el('status').textContent=''}
 });
 document.addEventListener('keydown',event=>{
-  const panelButton = {F5:'recent', F6:'favorites', F7:'browse'}[event.key];
+  const panelButton = {F6:'recent', F7:'favorites', F8:'browse'}[event.key];
+  if(event.key==='F5' && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey){
+    event.preventDefault();
+    if(!event.repeat && !event.isComposing && !el('prefs').open && !el('changes').open) send('reload');
+    return;
+  }
   if(panelButton && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey){
     event.preventDefault();
     if(!event.repeat && !event.isComposing && !el('prefs').open && !el('changes').open)
@@ -253,7 +269,7 @@ document.addEventListener('keydown',event=>{
     return;
   }
   if(el('prefs').open||el('changes').open||event.altKey||event.metaKey)return;
-  const targetView={F1:'source',F2:'split',F3:'preview'}[event.key];
+  const targetView={F2:'source',F3:'split',F4:'preview'}[event.key];
   if(targetView&&!event.ctrlKey&&!event.shiftKey){
     event.preventDefault();if(event.repeat)return;
     view(targetView);if(isFullscreen)(targetView==='preview'?el('preview'):source).focus();return;
