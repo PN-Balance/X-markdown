@@ -167,6 +167,22 @@ preview.addEventListener('change',event=>{
   box.toggleAttribute('checked',box.checked);
   source.dispatchEvent(new Event('input'));
 });
+// Relative image paths belong to the open document, not to the application folder.
+// The host serves them (the document's folder changes with every file), so the URL
+// carries the document revision to keep one document's images out of another's cache.
+const docOrigin='https://xmdocs.local/';
+let docFolder=false,docToken=0;
+function imageSource(src){
+  if(!docFolder||!src)return src;
+  if(/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(src))return src;
+  if(src.startsWith(docOrigin))return src;
+  return docOrigin+docToken+'/'+src.replace(/^\.[\\/]/,'').replace(/^[\\/]/,'').replace(/\\/g,'/');
+}
+function linkImages(html){
+  if(!docFolder)return html;
+  return html.replace(/(<img\b[^>]*?\ssrc\s*=\s*)(["'])(.*?)\2/gi,
+    (match,head,quote,src)=>head+quote+imageSource(src)+quote);
+}
 function render(force=false){
   const text=source.value;
   parser.set({breaks:enabled('breaks')});
@@ -175,7 +191,7 @@ function render(force=false){
   const front=enabled('metadata') && /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(text);
   renderedTaskSource=text;
   taskBodyStart=front?front[0].length:0;
-  preview.innerHTML=!text?'':DOMPurify.sanitize(parser.render(front?text.slice(front[0].length):text),{USE_PROFILES:{html:true},FORBID_TAGS:['style','form','button','textarea','select']});
+  preview.innerHTML=!text?'':linkImages(DOMPurify.sanitize(parser.render(front?text.slice(front[0].length):text),{USE_PROFILES:{html:true},FORBID_TAGS:['style','form','button','textarea','select'],ADD_ATTR:['width','height','align']}));
   if(front){
     const details=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre');
     summary.textContent='文档属性';pre.textContent=front[1];details.append(summary,pre);preview.prepend(details);
@@ -239,10 +255,13 @@ chrome.webview.addEventListener('message',({data})=>{
     dialog.showModal();return;
   }
   if(data.action==='closed'){
+    docFolder=false;
     source.value='';version++;clearTimeout(timer);el('filename').textContent='';el('status').textContent='';
     view('split');render();source.focus();return;
   }
   if(data.action==='load'){
+    docFolder=data.dir===true;
+    docToken=data.token||0;
     if(data.external){
       // Reload triggered by an external edit: keep the view mode and scroll position.
       const top=el('preview').scrollTop,sourceTop=source.scrollTop;

@@ -17,6 +17,11 @@ class EditorWindow : Form {
     readonly List<string> visits=new List<string>();
     int visitIndex=-1;
     string path, initial, newline = Environment.NewLine;
+    // Folder of the open document plus a per-document revision, used to serve images
+    // the document references with relative paths.
+    const string DocOrigin = "https://xmdocs.local/";
+    string folder;
+    int revision;
     Encoding encoding = new UTF8Encoding(false, true);
     bool dirty, closing, fullscreen;
     // Polls the open document so edits made by another program show up here.
@@ -122,6 +127,12 @@ class EditorWindow : Form {
                 core.Settings.AreDefaultContextMenusEnabled=false;
                 core.Settings.AreBrowserAcceleratorKeysEnabled=false;
                 core.SetVirtualHostNameToFolderMapping("xmarkdown.local", Path.Combine(Application.StartupPath,"ui"),CoreWebView2HostResourceAccessKind.DenyCors);
+                // Document images are served from disk by the host. A virtual host name
+                // mapping cannot be used here: it has to be registered before navigating
+                // and cannot be pointed at another folder afterwards, so it cannot follow
+                // whichever document is open.
+                core.AddWebResourceRequestedFilter(DocOrigin+"*", CoreWebView2WebResourceContext.Image);
+                core.WebResourceRequested += ServeImage;
                 core.NavigationStarting += (s,e) => { if(e.Uri.Split('#')[0] != Page){e.Cancel=true;if(e.IsUserInitiated)OpenWebLink(e.Uri);} };
                 core.NewWindowRequested += (s,e) => { e.Handled=true;if(e.IsUserInitiated)OpenWebLink(e.Uri); };
                 core.WebMessageReceived += Receive;
@@ -164,6 +175,52 @@ class EditorWindow : Form {
         try{ var info=new FileInfo(path); stamp=info.LastWriteTimeUtc; fileSize=info.Length; externalSeen=false; }
         catch{ stamp=DateTime.MinValue; fileSize=-1; }
     }
+    // Relative image paths in a document point at files next to it; the page asks for
+    // them under DocOrigin and they are read from the open document's folder here.
+    static string Mime(string file) {
+        switch (Path.GetExtension(file).ToLowerInvariant()) {
+            case ".png": return "image/png";
+            case ".jpg": case ".jpeg": return "image/jpeg";
+            case ".gif": return "image/gif";
+            case ".webp": return "image/webp";
+            case ".bmp": return "image/bmp";
+            case ".svg": return "image/svg+xml";
+            case ".ico": return "image/x-icon";
+            case ".avif": return "image/avif";
+            default: return "application/octet-stream";
+        }
+    }
+    void ServeImage(object sender, CoreWebView2WebResourceRequestedEventArgs e) {
+        Stream body = null;
+        int status = 404;
+        string mime = "text/plain";
+        try {
+            // https://xmdocs.local/<revision>/<relative path>
+            string[] parts = new Uri(e.Request.Uri).AbsolutePath.TrimStart('/').Split(new[] { '/' }, 2);
+            string relative = parts.Length > 1 ? Uri.UnescapeDataString(parts[1]) : "";
+            string root = folder;
+            if (root != null && relative.Length > 0) {
+                string allowed = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                string full = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
+                // Only files inside the document's own folder are readable this way.
+                if (full.StartsWith(allowed, StringComparison.OrdinalIgnoreCase) && File.Exists(full)) {
+                    body = File.OpenRead(full);
+                    status = 200;
+                    mime = Mime(full);
+                }
+            }
+        } catch (Exception) { }
+        try {
+            e.Response = web.CoreWebView2.Environment.CreateWebResourceResponse(
+                body, status, status == 200 ? "OK" : "Not Found", "Content-Type: " + mime);
+        } catch (Exception) { if (body != null) body.Dispose(); }
+    }
+    // Kept separate from the document path so a reopened document can refresh images.
+    object LoadMessage(string text, bool external) {
+        return new { action="load", name=Path.GetFileName(path), path=path, text=text,
+            back=visitIndex>0, forward=visitIndex<visits.Count-1, external=external,
+            dir=folder!=null, token=revision };
+    }
     void Open(string next,int index=-1){
         string text=ReadFile(next);
         newline=text.Contains("\r\n")?"\r\n":text.Contains("\n")?"\n":Environment.NewLine;
@@ -174,7 +231,9 @@ class EditorWindow : Form {
             visits.Add(next);visitIndex=visits.Count-1;
         }
         Remember();
-        Post(new {action="load",name=Path.GetFileName(path),path=path,text=text,back=visitIndex>0,forward=visitIndex<visits.Count-1,external=false});
+        revision++;
+        folder=Path.GetDirectoryName(path);
+        Post(LoadMessage(text,false));
     }
     // Re-reads the open file from disk without touching the visit history.
     void Reload(){
@@ -184,7 +243,9 @@ class EditorWindow : Form {
         newline=text.Contains("\r\n")?"\r\n":text.Contains("\n")?"\n":Environment.NewLine;
         dirty=false;Text=Path.GetFileName(path)+" · X Markdown";
         Remember();
-        Post(new {action="load",name=Path.GetFileName(path),path=path,text=text,back=visitIndex>0,forward=visitIndex<visits.Count-1,external=true});
+        revision++;
+        folder=Path.GetDirectoryName(path);
+        Post(LoadMessage(text,true));
     }
     // Another program touched the file: reload when it is safe, otherwise just tell the page.
     void PollFile(){
@@ -324,6 +385,7 @@ class EditorWindow : Form {
                 }
                 if(fullscreen)ToggleFullscreen();
                 path=null;dirty=false;encoding=new UTF8Encoding(false,true);newline=Environment.NewLine;
+                folder=null;
                 Text="X Markdown";Post(new {action="closed"});return;
             }
             if(action=="reload"){
