@@ -1,5 +1,12 @@
 # X Markdown changelog
 
+## 1.0.7
+
+2026-12-25
+
+- Fix the hovered Update log button so its label is centered and the focus ring is balanced.
+- Keep the changelog title fixed while the body scrolls, using the same thin scrollbar as other panes.
+
 ## 1.0.6
 
 2026-12-25

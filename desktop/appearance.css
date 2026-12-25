@@ -431,7 +431,7 @@ body,#prefs kbd,#fileMenu kbd{font-family:-apple-system,BlinkMacSystemFont,"Sego
 .update-row {display:flex;align-items:center;gap:6px;margin-top:6px;flex-wrap:wrap;font-size:13px}
 .update-row button {border:1px solid var(--line);padding:4px 9px}
 .update-row button:disabled {cursor:default;opacity:.6}
-#showHistory {margin-right:auto;padding-left:0;color:var(--accent);border-color:transparent}
+#showHistory {margin:0 auto 0 -10px;color:var(--accent);border-color:transparent}
 #updateAction {color:var(--accent)}
 #updateStatus {flex:1;min-width:105px;color:var(--muted)}
 #updateDialog,#historyDialog {width:min(450px,90vw);padding:24px;border:1px solid var(--line);border-radius:15px;background:var(--panel);color:var(--ink);max-height:85vh;overflow:auto;box-shadow:0 20px 65px #0005}
@@ -458,8 +458,10 @@ body,#prefs kbd,#fileMenu kbd{font-family:-apple-system,BlinkMacSystemFont,"Sego
 #updateNotice {top:64px;right:16px;max-width:calc(100vw - 32px);padding:12px 16px;pointer-events:none}
 #updateNotice::before {content:"";display:inline-block;width:7px;height:7px;margin-right:9px;border-radius:50%;background:var(--update-retry)}
 #updateNotice[data-state=invalid]::before {background:var(--update-invalid)}
-#historyDialog {width:min(540px,90vw);padding:0}
-#historyBody {padding:0 24px 20px;line-height:1.6}
+#historyDialog {width:min(540px,90vw);padding:0;overflow:hidden}
+#historyDialog[open] {display:flex;flex-direction:column}
+#historyDialog .prefTitle {flex:none}
+#historyBody {flex:1;min-height:0;overflow-y:auto;padding:0 24px 20px;line-height:1.6;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 #historyBody h3 {font-size:16px;color:var(--accent);margin:20px 0 0}
 #historyBody :is(time,small) {display:block;font-size:12px;color:var(--muted);margin-bottom:10px;font-variant-numeric:tabular-nums}
 #historyBody p {margin:6px 0}
