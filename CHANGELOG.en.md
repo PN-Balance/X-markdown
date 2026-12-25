@@ -1,6 +1,18 @@
 # X Markdown changelog
 
-## 1.0.4 (2026-12-25)
+## 1.0.5
+
+2026-12-25
+
+- Use Tab and Shift+Tab to indent and outdent one or more lines in the source editor.
+- Wrap selected text with brackets, quotes or Markdown markers. Turn this off in Settings → Editing.
+- Explain why saving failed and keep the edits. Retry or save elsewhere using evenly spaced buttons.
+- Use the active theme color when hovering over view controls and other buttons.
+- Show the release date below each version number, including earlier releases.
+
+## 1.0.4
+
+2026-12-25
 
 - Check stable releases, verify downloads and prompt before installing. Show the release date in About.
 - View download progress, average speed and source from the toolbar or About. Cancel a download, install later or skip a version.
@@ -11,16 +23,24 @@
 
 ## 1.0.3
 
+2026-12-02
+
 - Fix relative images in documents and HTML tables.
 
 ## 1.0.2
+
+2026-11-24
 
 - Support single line breaks, automatically reload external edits and redesign About.
 
 ## 1.0.1
 
+2026-11-23
+
 - Fix high-DPI blurring and the white edge above dialogs.
 
 ## 1.0.0
+
+2026-11-22
 
 - Initial Windows Markdown editor with source, split and preview modes.

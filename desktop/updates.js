@@ -212,8 +212,10 @@ export function installUpdates(source){
       const response=await fetch('CHANGELOG.md');
       if(!response.ok)throw Error();
       for(const line of (await response.text()).split(/\r?\n/)){
-        if(!/^(## |- )/.test(line))continue;
-        const row=document.createElement(line.startsWith('##')?'h3':'p');
+        const type=line.startsWith('## ')?'h3':line.startsWith('- ')?'p':
+          /^\d{4}-\d{2}-\d{2}$/.test(line)?'time':line==='开发中'?'small':null;
+        if(!type)continue;
+        const row=document.createElement(type);
         row.textContent=line.replace(/^## /,'');content.append(row);
       }
     }catch{content.textContent='无法读取本地更新日志';}

@@ -2,11 +2,11 @@
 
 [简体中文](./README.md) · [Changelog](./CHANGELOG.en.md)
 
-X Markdown is a lightweight Markdown viewer and editor for 64-bit Windows, developed by **PNBlance**. Read a document in preview mode or edit its source alongside a live preview. The **1.0.4** installer is approximately **2.47 MB** and uses the Microsoft Edge WebView2 Runtime installed on your system.
+X Markdown is a lightweight Markdown viewer and editor for 64-bit Windows, developed by **PNBlance**. Read a document in preview mode or edit its source alongside a live preview. The **1.0.5** installer is approximately **2.47 MB** and uses the Microsoft Edge WebView2 Runtime installed on your system.
 
 ## Quick start
 
-1. Download the [X Markdown 1.0.4 installer](./X-markdown-Setup.exe).
+1. Download the [X Markdown 1.0.5 installer](./X-markdown-Setup.exe).
 2. Run the installer, choose an installation folder, then launch **X Markdown**.
 3. Press **Ctrl+O** to open a Markdown file, or start typing a new note. Press **F3** for a split view with live preview and **Ctrl+S** to save. **F2** shows the source, **F4** shows the preview, and **F5** re-reads the file from disk.
 
