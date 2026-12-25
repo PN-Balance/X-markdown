@@ -3,6 +3,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Drawing;
 using System.Text;
+using System.Security.Cryptography;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Collections.Generic;
 using System.Web.Script.Serialization;
@@ -11,7 +13,37 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: System.Reflection.AssemblyCompany("PNBlance")]
 
+// Keep a fingerprint of the exact bytes read, including BOM and line endings.
+// Timestamps alone miss rapid edits and replacements with the same length.
+static class DocumentFile {
+    public static string Fingerprint(byte[] bytes){
+        using(var hash=SHA256.Create())return Convert.ToBase64String(hash.ComputeHash(bytes));
+    }
+    static string DiskVersion(string file){
+        try{
+            using(var input=File.OpenRead(file))
+            using(var hash=SHA256.Create())return Convert.ToBase64String(hash.ComputeHash(input));
+        }catch(FileNotFoundException){return null;}
+    }
+    // A null expected version means the user agreed to recreate a missing file.
+    public static bool TryWrite(string file,string text,Encoding encoding,bool check,string expected,out string version){
+        string temp=Path.Combine(Path.GetDirectoryName(file),Guid.NewGuid()+".tmp");
+        try{
+            File.WriteAllText(temp,text,encoding);
+            string written=DiskVersion(temp);
+            version=check?DiskVersion(file):null;
+            if(check && version!=expected)return false;
+            if(check?version!=null:File.Exists(file))File.Replace(temp,file,null);
+            else File.Move(temp,file);
+            version=written;
+            return true;
+        }finally{if(File.Exists(temp))File.Delete(temp);}
+    }
+}
+
 class EditorWindow : Form {
+    UpdateManager updates;
+    bool preparingUpdate;
     readonly WebView2 web = new WebView2();
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
     readonly List<string> visits=new List<string>();
@@ -28,6 +60,7 @@ class EditorWindow : Form {
     readonly Timer watch = new Timer { Interval = 1000 };
     DateTime stamp; long fileSize;
     bool externalSeen;
+    string diskVersion;
     Rectangle previousBounds;
     FormWindowState previousState;
     void ToggleFullscreen() {
@@ -101,6 +134,7 @@ class EditorWindow : Form {
         base.WndProc(ref m);
     }
     [STAThread] static void Main(string[] args) {
+        System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
         Application.EnableVisualStyles();
         Application.Run(new EditorWindow(args.Length == 0 ? null : args[0]));
     }
@@ -140,25 +174,32 @@ class EditorWindow : Form {
             } catch(Exception ex) { MessageBox.Show("请检查 Microsoft Edge WebView2 运行时。\n"+ex.Message,Text); Close(); }
         };
         FormClosing += async (s,e) => {
+            if(preparingUpdate && !closing){e.Cancel=true;return;}
             if (!dirty || closing) return;
             e.Cancel=true;
             var answer=await Prompt();
-            if(answer==DialogResult.Cancel) return;
+            if(answer==SaveChoice.Cancel) return;
             try {
-                if(answer==DialogResult.Yes) {
+                if(answer==SaveChoice.Save) {
                     var snapshot=await web.CoreWebView2.ExecuteScriptAsync("document.getElementById('source').value");
-                    if(!Save(json.Deserialize<string>(snapshot),false)) return;
+                    if(!await Save(json.Deserialize<string>(snapshot),false)) return;
                 }
                 closing=true; BeginInvoke(new Action(Close));
             } catch(Exception ex){MessageBox.Show(ex.Message,Text);}
         };
     }
-    System.Threading.Tasks.TaskCompletionSource<DialogResult> pendingChoice;
-    async System.Threading.Tasks.Task<DialogResult> Prompt(){
-        if(pendingChoice!=null)return DialogResult.Cancel;
-        pendingChoice=new System.Threading.Tasks.TaskCompletionSource<DialogResult>();
-        try{Post(new {action="askSave"});return await pendingChoice.Task;}
+    enum SaveChoice { Cancel, Save, Discard, SaveAs }
+    TaskCompletionSource<SaveChoice> pendingChoice;
+    async Task<SaveChoice> Prompt(bool conflict=false,bool missing=false){
+        if(pendingChoice!=null)return SaveChoice.Cancel;
+        pendingChoice=new TaskCompletionSource<SaveChoice>();
+        try{Post(new {action="askSave",conflict=conflict,missing=missing});return await pendingChoice.Task;}
         finally{pendingChoice=null;}
+    }
+    async Task<bool> CanLeaveDocument(string text){
+        if(!dirty)return true;
+        var choice=await Prompt();
+        return choice==SaveChoice.Discard || (choice==SaveChoice.Save && await Save(text,false));
     }
     void Post(object value){web.CoreWebView2.PostWebMessageAsJson(json.Serialize(value));}
     string ReadFile(string file){
@@ -169,6 +210,7 @@ class EditorWindow : Form {
             text=reader.ReadToEnd();
             encoding = reader.CurrentEncoding.CodePage==65001 ? new UTF8Encoding(bom,true) : reader.CurrentEncoding;
         }
+        diskVersion=DocumentFile.Fingerprint(bytes);
         return text;
     }
     void Remember(){
@@ -236,10 +278,10 @@ class EditorWindow : Form {
         Post(LoadMessage(text,false));
     }
     // Re-reads the open file from disk without touching the visit history.
-    void Reload(){
+    void Reload(bool manual=false){
         if(path==null)return;
         string text;
-        try{ text=ReadFile(path); }catch(Exception){ return; }
+        try{ text=ReadFile(path); }catch(Exception){ if(manual)throw; return; }
         newline=text.Contains("\r\n")?"\r\n":text.Contains("\n")?"\n":Environment.NewLine;
         dirty=false;Text=Path.GetFileName(path)+" · X Markdown";
         Remember();
@@ -249,7 +291,7 @@ class EditorWindow : Form {
     }
     // Another program touched the file: reload when it is safe, otherwise just tell the page.
     void PollFile(){
-        if(path==null || closing)return;
+        if(path==null || closing || pendingChoice!=null)return;
         DateTime when; long size;
         try{ var info=new FileInfo(path); when=info.LastWriteTimeUtc; size=info.Length; }
         catch{ return; }
@@ -264,17 +306,29 @@ class EditorWindow : Form {
         }
         Reload();
     }
-    bool Save(string text,bool asNew){
-        string next=path;
-        if(next==null || asNew) using(var dlg=new SaveFileDialog{Filter="Markdown|*.md|所有文件|*.*",FileName=path==null?"笔记.md":Path.GetFileName(path)}){
-            if(dlg.ShowDialog(this)!=DialogResult.OK)return false;next=dlg.FileName;
+    async Task<bool> Save(string text,bool asNew){
+        string next=path, expected=diskVersion;
+        string content=text.Replace("\r\n","\n").Replace("\n",newline);
+        while(true){
+            if(next==null || asNew) using(var dlg=new SaveFileDialog{Filter="Markdown|*.md|所有文件|*.*",FileName=path==null?"笔记.md":Path.GetFileName(path)}){
+                if(dlg.ShowDialog(this)!=DialogResult.OK)return false;
+                next=dlg.FileName;
+                asNew=false;
+            }
+            bool same=String.Equals(next,path,StringComparison.OrdinalIgnoreCase);
+            string current;
+            if(DocumentFile.TryWrite(next,content,encoding,same,expected,out current)){
+                diskVersion=current;
+                if(!same){folder=Path.GetDirectoryName(next);revision++;}
+                path=next;dirty=false;Text=Path.GetFileName(path)+" · X Markdown";Remember();return true;
+            }
+            var answer=await Prompt(true,current==null);
+            if(answer==SaveChoice.Discard){Reload(true);return false;}
+            if(answer==SaveChoice.SaveAs){asNew=true;continue;}
+            if(answer!=SaveChoice.Save)return false;
+            // Confirm only the version just seen. Another edit requires a new choice.
+            expected=current;
         }
-        string temp=Path.Combine(Path.GetDirectoryName(next),Guid.NewGuid()+".tmp");
-        try{
-            File.WriteAllText(temp,text.Replace("\r\n","\n").Replace("\n",newline),encoding);
-            if(File.Exists(next))File.Replace(temp,next,null);else File.Move(temp,next);
-        } finally {if(File.Exists(temp))File.Delete(temp);}
-        path=next;dirty=false;Text=Path.GetFileName(path)+" · X Markdown";Remember();return true;
     }
     void OpenWebLink(string address){
         Uri uri;
@@ -290,11 +344,35 @@ class EditorWindow : Form {
         try{
             var data=json.Deserialize<Dictionary<string,object>>(e.WebMessageAsJson);
             string action=(string)data["action"];
+            if(action=="updateCancel"){if(updates!=null)updates.CancelDownload();return;}
+            if(action=="updateRestore" || action=="updateDownload" || action=="updateCheck" || action=="updateDiscard"){
+                if(preparingUpdate || closing)return;
+                if(updates==null)updates=new UpdateManager(value=>{
+                    if(!closing && !IsDisposed && web.CoreWebView2!=null)Post(value);
+                });
+                await updates.Handle(action);
+                return;
+            }
+            if(action=="updateInstall"){
+                if(preparingUpdate || closing || pendingChoice!=null || updates==null)return;
+                if(!updates.CanInstall){updates.Expired();return;}
+                preparingUpdate=true;
+                try{
+                    if(System.Diagnostics.Process.GetProcessesByName("XMarkdown").Length>1){
+                        MessageBox.Show(this,"请先保存并关闭其他 X Markdown 窗口，再安装更新。",Text);
+                        return;
+                    }
+                    if(!await CanLeaveDocument((string)data["text"]))return;
+                    if(!updates.TryLaunch())return;
+                    closing=true;BeginInvoke(new Action(Close));
+                }finally{preparingUpdate=false;}
+                return;
+            }
             if(action=="fullscreen"){ToggleFullscreen();return;}
             if(action=="pin"){TopMost=!TopMost;Post(new {action="windowState",fullscreen=fullscreen,pinned=TopMost});return;}
             if(action=="saveChoice"){
                 var choice=(string)data["choice"];
-                if(pendingChoice!=null)pendingChoice.TrySetResult(choice=="save"?DialogResult.Yes:choice=="discard"?DialogResult.No:DialogResult.Cancel);
+                if(pendingChoice!=null)pendingChoice.TrySetResult(choice=="save"?SaveChoice.Save:choice=="discard"?SaveChoice.Discard:choice=="saveAs"?SaveChoice.SaveAs:SaveChoice.Cancel);
                 return;
             }
             if(action=="fonts"){
@@ -370,19 +448,17 @@ class EditorWindow : Form {
                 return;
             }
             string text=(string)data["text"];
+            if(pendingChoice!=null)return;
             if(action=="navigate"||action=="openListed"){
                 int index=action=="navigate"?visitIndex+Convert.ToInt32(data["step"]):-1;
                 if(action=="navigate" && (index<0||index>=visits.Count))return;
                 string next=index<0?(string)data["file"]:visits[index];
                 if(!File.Exists(next))throw new FileNotFoundException("文件已移动或不存在",next);
-                if(dirty){var answer=await Prompt();if(answer==DialogResult.Cancel || (answer==DialogResult.Yes&&!Save(text,false)))return;}
+                if(!await CanLeaveDocument(text))return;
                 Open(next,index);return;
             }
             if(action=="closeFile"){
-                if(dirty){
-                    var answer=await Prompt();
-                    if(answer==DialogResult.Cancel || (answer==DialogResult.Yes && !Save(text,false)))return;
-                }
+                if(!await CanLeaveDocument(text))return;
                 if(fullscreen)ToggleFullscreen();
                 path=null;dirty=false;encoding=new UTF8Encoding(false,true);newline=Environment.NewLine;
                 folder=null;
@@ -390,19 +466,16 @@ class EditorWindow : Form {
             }
             if(action=="reload"){
                 if(path==null)return;
-                if(dirty){
-                    var answer=await Prompt();
-                    if(answer==DialogResult.Cancel || (answer==DialogResult.Yes && !Save(text,false)))return;
-                }
-                Reload();return;
+                if(!await CanLeaveDocument(text))return;
+                Reload(true);return;
             }
             if(action=="open")using(var dlg=new OpenFileDialog{Filter="Markdown|*.md;*.markdown;*.txt|所有文件|*.*"}){
                 if(dlg.ShowDialog(this)!=DialogResult.OK)return;
-                if(dirty){var answer=await Prompt();if(answer==DialogResult.Cancel || (answer==DialogResult.Yes && !Save(text,false)))return;}
+                if(!await CanLeaveDocument(text))return;
                 Open(dlg.FileName);
             }
-            if((action=="save" || action=="saveAs") && Save(text,action=="saveAs"))
-                Post(new {action="saved",path=path,name=Path.GetFileName(path),version=data["version"]});
+            if((action=="save" || action=="saveAs") && await Save(text,action=="saveAs"))
+                Post(new {action="saved",path=path,name=Path.GetFileName(path),version=data["version"],token=revision});
         } catch(Exception ex){MessageBox.Show(ex.Message,Text);}
     }
 }

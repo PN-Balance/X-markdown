@@ -45,11 +45,35 @@ internal static class Setup {
         try {
             var identity = WindowsIdentity.GetCurrent();
             var elevated = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+            bool updating=args.Length==2 && args[0]=="--update";
+            string restart=null;
+            if(updating){
+                int pid;
+                if(!int.TryParse(args[1],out pid))return 1602;
+                try{
+                    using(var editor=Process.GetProcessById(pid)){
+                        if(!String.Equals(editor.ProcessName,"XMarkdown",StringComparison.OrdinalIgnoreCase))return 1602;
+                        restart=editor.MainModule.FileName;
+                        if(!editor.WaitForExit(30000))return 1602;
+                    }
+                }catch(ArgumentException){}catch(InvalidOperationException){}
+            }
             if (args.Length == 2 && args[0] == "--account" && args[1] != identity.User.Value)
                 throw new InvalidOperationException("请使用原安装账户进行升级。当前提升权限使用了另一账户。");
-            if (!elevated) {
+            if (!elevated || updating) {
                 var start = new ProcessStartInfo(Application.ExecutablePath, "--account " + identity.User.Value) { UseShellExecute = true, Verb = "runas" };
-                using (var child = Process.Start(start)) { child.WaitForExit(); return child.ExitCode; }
+                int result=1602;
+                try{
+                    using (var child = Process.Start(start)) { child.WaitForExit(); result=child.ExitCode; }
+                }finally{
+                    if(updating && !elevated){
+                        var installed=ExistingDirectory();
+                        if(installed!=null && (result==0 || result==3010 || restart==null))
+                            restart=Path.Combine(installed,"XMarkdown.exe");
+                        if(File.Exists(restart))Process.Start(new ProcessStartInfo(restart){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(restart)});
+                    }
+                }
+                return result;
             }
             string directory = DefaultDirectory();
             if(directory==null)return 1602;
