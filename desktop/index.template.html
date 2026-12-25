@@ -105,9 +105,9 @@ header .tools{padding-block:9px 11px;column-gap:5px}
 </section>
 <div id="updateNotice" role="status" popover="manual"></div>
 <dialog id="updateDialog" aria-labelledby="updateTitle">
-<div class="install-head"><h2 id="updateTitle">更新已准备就绪</h2><button type="button" id="closeUpdate" aria-label="关闭，稍后安装" title="稍后安装">×</button></div><p id="updateSummary"></p>
-<ul id="updateNotes"></ul><p>安装前将提示保存修改，安装完成后重新启动。</p>
-<div class="dialogActions"><button id="discardUpdate" title="删除安装包并跳过此版本">跳过此版本</button><button id="laterUpdate" autofocus>稍后安装</button><button id="installUpdate" value="save">立即安装</button></div>
+<div class="install-head"><h2 id="updateTitle">更新已准备就绪</h2><button type="button" id="closeUpdate" aria-label="取消" title="取消">×</button></div><p id="updateSummary"></p>
+<ul id="updateNotes"></ul><p>更新前会逐个确认未保存的文档。任一窗口取消都会停止更新。选择重启后会重新打开当前文件和窗口。</p>
+<div class="dialogActions"><button id="laterUpdate" autofocus>取消</button><button id="installUpdate">更新</button><button id="restartUpdate" value="save">更新并重启软件</button></div>
 </dialog>
 <dialog id="historyDialog" aria-label="更新日志"><div class="prefTitle"><h2>更新日志</h2><button id="closeHistory" aria-label="关闭更新日志">×</button></div><div id="historyBody"></div></dialog>
 <dialog id="changes" aria-labelledby="changesTitle" aria-describedby="changesText"><form method="dialog"><h2 id="changesTitle">保存修改？</h2><p id="changesText"></p><div class="dialogActions"><button value="saveAs" hidden>另存为</button><button value="discard">不保存</button><button value="cancel" autofocus>取消</button><button value="save">保存</button></div></form></dialog><script src="resizer.js"></script><script src="editor.js"></script>

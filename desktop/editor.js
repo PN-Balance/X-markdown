@@ -303,6 +303,18 @@ source.addEventListener('input',()=>{
   chrome.webview.postMessage({action:'dirty'});
 });
 chrome.webview.addEventListener('message',({data})=>{
+  if(data.action==='cancelUpdatePrompt'){
+    if(el('changes').open)el('changes').close('cancel');
+    return;
+  }
+  if(data.action==='restoreView'){view(data.view);return;}
+  if(data.action==='restoreMissing'){
+    const notice=el('updateNotice');
+    notice.textContent='未能重新打开 '+data.name+'，请检查文件位置和读取权限。';
+    notice.showPopover();
+    setTimeout(()=>notice.hidePopover(),6000);
+    return;
+  }
   if(data.action==='askSave'){
     const dialog=el('changes');
     const name=el('filename').textContent||'未命名文档';
@@ -352,7 +364,7 @@ chrome.webview.addEventListener('message',({data})=>{
   if(data.action==='external'){el('status').textContent='文件已被外部修改';return;}
   if(data.action==='saved'){
     el('filename').textContent=data.name;
-    if(data.version===version)el('status').textContent='';
+    if(data.forUpdate || data.version===version)el('status').textContent='';
     if(!docFolder || docToken!==data.token){
       docFolder=true;docToken=data.token;render();
     }
@@ -407,7 +419,7 @@ for(const [from,to] of [[source,el('preview')],[el('preview'),source]]){
 }
 render();
 chrome.webview.postMessage({action:'ready'});
-installUpdates(source);
+installUpdates();
 
 document.querySelectorAll('[data-window]').forEach(button=>{
   button.onclick=()=>button.dataset.window==='fullscreen'?transitionFullscreen():chrome.webview.postMessage({action:button.dataset.window});

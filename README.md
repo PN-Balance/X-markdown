@@ -4,11 +4,13 @@
 
 作者 **PNBlance**。
 
-轻量的 Windows x64 Markdown 查看与编辑器。可以直接阅读文件，也可以在分栏中编辑源码、查看实时预览。正式版 **1.0.7** 的安装包约 **2.47 MB**，使用系统的 Microsoft Edge WebView2 Runtime。
+轻量的 Windows x64 Markdown 查看与编辑器。可以直接阅读文件，也可以在分栏中编辑源码、查看实时预览。正式版 **1.0.8** 的安装包约 **2.51 MB**，使用系统的 Microsoft Edge WebView2 Runtime。
 
 ## 快速开始
 
-1. 下载 [X Markdown 1.0.7 安装包](./X-markdown-Setup.exe)。
+**1.0.8 目前需手动安装。** 自动更新仍提供 1.0.7。升级前请保存文档并关闭所有旧版 X Markdown 窗口。
+
+1. 下载 [X Markdown 1.0.8 安装包](./releases/1.0.8/X-Markdown-1.0.8-Setup.exe)。
 2. 双击安装包，选择安装位置，完成后启动 **X Markdown**。
 3. 按 **Ctrl+O** 打开 Markdown 文件，或直接输入新笔记。按 **F3** 并排查看源码和实时预览，按 **Ctrl+S** 保存。**F2** 切换为源码，**F4** 切换为预览，**F5** 重新读取磁盘上的文件。
 
@@ -18,7 +20,7 @@
 
 新版本首次出现时，设置左侧的下载箭头会短暂浮动。点击才下载。下载中再次点击进度环，或在「关于」中选择「查看进度」，可查看大小、平均速度和下载来源。点击外部或按 Esc 收起面板，下载继续。选择「取消下载」会停止传输并清理临时文件。橙色重试图标表示下载失败，红色警告图标表示安装包校验失败，点击可重试。
 
-校验通过后，绿色对勾表示待安装。点击「稍后安装」、关闭提示或按 Esc 都会保留安装包，稍后点击对勾即可继续。「跳过此版本」会删除安装包并停止提醒该版本。安装前请保存文档并关闭其他 X Markdown 窗口，新版启动时会清理更新缓存。由于 1.0.6 更换了更新签名密钥，1.0.5 及更早版本需要手动安装 1.0.6；从 1.0.6 起恢复自动检查更新。
+校验通过后，绿色对勾表示待安装。点击「取消」、关闭提示或按 Esc 都会保留安装包。再次点击对勾即可继续。在「设置 → 关于」选择「跳过此版本」会删除下载的安装包并停止提醒该版本。新版启动时会清理更新缓存。
 
 ## 项目结构
 
@@ -48,7 +50,7 @@ csc /target:winexe /platform:x64 /optimize+ ^
   /r:build/app/Microsoft.Web.WebView2.Core.dll ^
   /r:build/app/Microsoft.Web.WebView2.WinForms.dll /r:System.Web.Extensions.dll /r:System.Net.Http.dll ^
   /resource:build/release.json,release.json /resource:desktop/update-public.xml,update-public.xml ^
-  /codepage:65001 desktop\EditorWindow.cs desktop\UpdateManager.cs
+  /codepage:65001 desktop\EditorWindow.cs desktop\UpdateManager.cs desktop\UpdateSession.cs
 ```
 
 `desktop/app.manifest` 声明 PerMonitorV2 DPI 感知。缺少该清单时，Windows 会把 96 DPI 的窗口整体位图拉伸到显示缩放比例（例如 125%），宿主和预览文字都会发虚。
@@ -62,7 +64,17 @@ light -sval -ext WixUIExtension -cultures:zh-CN -out build/XMarkdown.msi build/p
 
 `light` 必须带 `-sval`：安装目录位于用户配置目录，ICE38、ICE43、ICE64 会按每台机器安装的规则校验并报错。
 
-以 `desktop/installer/style-progress.ps1` 应用安装样式，然后以资源名 `XMarkdown.msi` 将 MSI 嵌入安装器。发布时分发 `X-markdown-Setup.exe`（文件名不带版本号）。
+以 `desktop/installer/style-progress.ps1` 设置 MSI 内置界面。编译 `desktop/Setup.cs`、`desktop/InstallWindow.cs`、`desktop/MsiProgress.cs` 和 `desktop/UpdateSession.cs` (`System.Web.Extensions.dll`) 时嵌入 `desktop/app.manifest`、应用图标及资源 `XMarkdown.msi`。从 1.0.8 开始，EXE 安装器读取 Windows Installer 的实际进度，安装成功后显示 100%。发布自动更新时分发 `X-markdown-Setup.exe`（文件名不带版本号）。
+
+开发版可用 `./desktop/build-release.ps1 -Preview -Isolated -InstallerOnly` 构建本地测试安装包。单独构建带发布日期的安装包可用 `./desktop/build-release.ps1 -Isolated -InstallerOnly`。这两种方式都不生成更新清单，也不改动仓库根目录的正式安装包。建议在测试账户或虚拟机试装，预览包与正式版共用安装标识。
+
+### 1.0.8 更新流程
+
+从应用内或独立安装包发起更新，只需确认一次。安装器逐个询问未保存的文档，所有窗口确认后才统一关闭。任一文档取消保存或另存为，都会停止本次更新。窗口和未保存的编辑仍保留，已经完成的保存也会生效。「取消」会保留安装包。「跳过此版本」在「设置 → 关于」中操作。
+
+「更新」安装后退出。「更新并重启软件」会按最后保存的路径重新打开每个文件，恢复窗口位置、大小和视图模式。选择「不保存」后只恢复磁盘上的内容，未命名文档会恢复为空白窗口。安装器只在本次更新期间保留恢复信息，不缓存文档正文。若系统授权被取消或安装失败，安装器会尝试重新打开已关闭的窗口。
+
+窗口恢复需要原编辑器和安装包都支持 1.0.8 的更新流程。1.0.7 及以前的窗口需先手动保存并关闭，无法自动恢复。
 
 ## 发布更新
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {indent,surround} from '../desktop/source-editing.mjs';
+import {indent,surround,installSourceEditing} from '../desktop/source-editing.mjs';
 
 function apply(value,edit){
   const {from,to,text,start,end}=edit;
@@ -44,4 +44,60 @@ test('Wrapping keeps the original text selected for nested punctuation and bold'
   }
   assert.equal(surround(value,0,0,'('),null);
   assert.equal(surround(value,0,1,'a'),null);
+});
+
+test('Bundled Markdown delimiters and full-width IME punctuation preserve selected text',()=>{
+  for(const [marker,expected] of [
+    ['****','**文**'],['**','**文**'],['***','***文***'],['～～','~~文~~'],['~~~~','~~文~~'],
+    ['＿＿','__文__'],['```','```文```'],['$$','$$文$$'],['＊','*文*'],['（）','（文）'],['[]()','[文]()']
+  ]){
+    const result=apply('a文b',surround('a文b',1,2,marker));
+    assert.equal(result.value,'a'+expected+'b');
+    assert.equal(result.selected,'文');
+  }
+  for(const other of ['中文','text','**text**','a*','＊a','~*',' ',null])
+    assert.equal(surround('abc',0,2,other),null);
+});
+
+test('Typing a Markdown pair, IME commit, paste and disabled wrapping',t=>{
+  const handlers={},wrap={checked:true};
+  const source={
+    value:'a示例b',selectionStart:1,selectionEnd:3,selectionDirection:'backward',
+    addEventListener(type,fn){handlers[type]=fn;},
+    setSelectionRange(start,end,direction){
+      this.selectionStart=start;this.selectionEnd=end;this.selectionDirection=direction;
+    }
+  };
+  globalThis.document={execCommand(command,ui,text){
+    assert.equal(command,'insertText');
+    source.value=source.value.slice(0,source.selectionStart)+text+source.value.slice(source.selectionEnd);
+    return true;
+  }};
+  t.after(()=>{delete globalThis.document;});
+  const send=(type,props={})=>{
+    const event={cancelable:true,preventDefault(){this.defaultPrevented=true;},...props};
+    handlers[type](event);
+    return !!event.defaultPrevented;
+  };
+  installSourceEditing(source,wrap);
+  assert.ok(send('keydown',{key:'*'}));
+  assert.ok(send('keydown',{key:'*'}));
+  assert.equal(source.value,'a**示例**b');
+  assert.equal(send('keydown',{key:'*',ctrlKey:true}),false);
+  assert.equal(send('keydown',{key:'*',isComposing:true}),false);
+  send('compositionstart');
+  source.value='a**～**b';
+  source.setSelectionRange(4,4,'forward');
+  send('compositionend',{data:'～'});
+  assert.equal(source.value,'a**~示例~**b');
+  assert.equal(source.selectionDirection,'backward');
+  assert.ok(send('paste',{clipboardData:{getData:()=>'~~~~'}}));
+  assert.equal(source.value,'a**~~~示例~~~**b');
+  send('compositionstart');
+  source.value='a**~~~中文~~~**b';
+  send('compositionend',{data:'中文'});
+  assert.equal(source.value,'a**~~~中文~~~**b');
+  wrap.checked=false;
+  assert.equal(send('keydown',{key:'~'}),false);
+  assert.equal(send('beforeinput',{inputType:'insertText',data:'**'}),false);
 });

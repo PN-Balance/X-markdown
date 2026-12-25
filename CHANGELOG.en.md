@@ -1,5 +1,15 @@
 # X Markdown changelog
 
+## 1.0.8
+
+2026-12-26
+
+- Avoid reading the exiting editor's process memory when locating the installed application.
+- Show the percentage reported by Windows Installer and prompt to save changes before updating. Choose whether to restart the editor.
+- Confirm an update once from either entry point. Keep all windows open until every document is ready and stop the update if a save is cancelled.
+- Restore files, window positions and view modes after updating and restarting. Older windows must be saved and closed manually.
+- Preserve selected text when entering Markdown delimiters for bold, strikethrough, inline code and math.
+
 ## 1.0.7
 
 2026-12-25

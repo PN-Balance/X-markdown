@@ -291,7 +291,7 @@ internal sealed class UpdateManager {
     public void Expired(){
         if(latest!=null)State("retry",0,true,false,"安装包已失效，请重新下载");
     }
-    public bool TryLaunch(){
+    public bool TryLaunch(bool restart){
         if(!CanInstall)throw new IOException("安装包已失效，请重新下载。");
         // Deny changes to the checked file until Windows has started it.
         using(var file=File.OpenRead(Package)){
@@ -301,7 +301,8 @@ internal sealed class UpdateManager {
                 State("invalid",0,true,false,"安装包校验失败，已取消安装");
                 return false;
             }
-            using(var process=Process.Start(new ProcessStartInfo(Package,"--update "+Process.GetCurrentProcess().Id){
+            string args="--update "+Process.GetCurrentProcess().Id+(restart?" --restart":" --no-restart");
+            using(var process=Process.Start(new ProcessStartInfo(Package,args){
                 UseShellExecute=false,WorkingDirectory=folder
             })){
                 if(process==null)throw new IOException("无法启动安装程序。");

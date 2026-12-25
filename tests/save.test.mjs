@@ -8,6 +8,20 @@ const compiler=join(process.env.SystemRoot??'', 'Microsoft.NET','Framework64','v
 const libraries=['Core','WinForms'].map(name=>join('build','app','Microsoft.Web.WebView2.'+name+'.dll'));
 const ready=existsSync(compiler) && libraries.every(file=>existsSync(file));
 
+test('Windows setup accepts an exited parent and distinguishes restart choices',{
+  skip:existsSync(compiler)?false:'Requires Windows .NET Framework'
+},()=>{
+  const dir=mkdtempSync(join(tmpdir(),'xmarkdown-setup-'));
+  try{
+    const exe=join(dir,'XMarkdown.exe');
+    execFileSync(compiler,['/nologo','/codepage:65001','/platform:x64','/main:SetupTests',
+      '/out:'+exe,'/r:System.Web.Extensions.dll',join('desktop','UpdateSession.cs'),join('desktop','Setup.cs'),join('desktop','InstallWindow.cs'),join('desktop','MsiProgress.cs'),join('tests','SetupTests.cs')]);
+    execFileSync(exe,[],{cwd:dir,timeout:15000});
+  }finally{
+    rmSync(dir,{recursive:true,force:true});
+  }
+});
+
 test('signed updates, fallback, conflict detection, deferred install and cleanup',{
   skip:existsSync(compiler)?false:'Requires Windows .NET Framework'
 },()=>{
@@ -30,7 +44,7 @@ test('Windows saves handle conflicts, deletion, read-only files and retries afte
     const exe=join(dir,'DocumentFileTests.exe');
     execFileSync(compiler,['/nologo','/codepage:65001','/platform:x64','/main:DocumentFileTests',
       '/out:'+exe,'/r:System.Web.Extensions.dll',...libraries.map(file=>'/r:'+file),
-      '/r:System.Net.Http.dll',join('desktop','EditorWindow.cs'),join('desktop','UpdateManager.cs'),join('tests','DocumentFileTests.cs')]);
+      '/r:System.Net.Http.dll',join('desktop','EditorWindow.cs'),join('desktop','UpdateSession.cs'),join('desktop','UpdateManager.cs'),join('tests','DocumentFileTests.cs')]);
     execFileSync(exe,[],{cwd:dir,timeout:15000});
   }finally{
     rmSync(dir,{recursive:true,force:true});

@@ -60,7 +60,7 @@ const messages={
   unsigned:'远程版本尚无签名清单，请查看仓库',checking:'正在检查更新…',idle:'尚未检查'
 };
 
-export function installUpdates(source){
+export function installUpdates(){
   const icon=el('updateButton'),auto=el('autoUpdates'),check=el('checkUpdates');
   const action=el('updateAction'),skip=el('skipUpdate'),dialog=el('updateDialog');
   const details=downloadDetails(icon,action),notice=el('updateNotice');
@@ -100,7 +100,7 @@ export function installUpdates(source){
       if(loading)button.setAttribute('aria-controls','downloadPanel');
       else{button.removeAttribute('aria-controls');button.removeAttribute('aria-expanded');}
     }
-    skip.hidden=!show || loading || ready;
+    skip.hidden=!show || loading;
     skip.textContent=muted()?'恢复提醒':'跳过此版本';
     action.textContent=ready?'查看更新':loading?'查看进度':failed?'重新下载':'下载更新';
     let status=message || messages[state];
@@ -162,7 +162,11 @@ export function installUpdates(source){
   check.onclick=()=>checkNow(true);
   skip.onclick=()=>{
     if(muted())localStorage.removeItem('skippedVersion');
-    else {localStorage.skippedVersion=release.version;state='available';message='';hideNotice();}
+    else {
+      localStorage.skippedVersion=release.version;
+      if(state==='ready')post('updateDiscard');
+      state='available';message='';hideNotice();
+    }
     display();
   };
   function promptInstall(){
@@ -187,15 +191,13 @@ export function installUpdates(source){
     post('updateDownload');
   };
   el('closeUpdate').onclick=el('laterUpdate').onclick=()=>dialog.close();
-  el('discardUpdate').onclick=()=>{
-    localStorage.skippedVersion=release.version;
-    dialog.close();state='available';message='';display();post('updateDiscard');
-  };
-  el('installUpdate').onclick=()=>{
+  function install(restart){
     dialog.close();
     if(el('prefs').open)el('prefs').close();
-    post('updateInstall',{text:source.value});
-  };
+    post('updateInstall',{restart});
+  }
+  el('installUpdate').onclick=()=>install(false);
+  el('restartUpdate').onclick=()=>install(true);
   chrome.webview.addEventListener('message',({data})=>{
     if(data.action!=='updateState')return;
     const restored=state==='restoring';

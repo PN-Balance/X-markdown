@@ -2,11 +2,13 @@
 
 [简体中文](./README.md) · [Changelog](./CHANGELOG.en.md)
 
-X Markdown is a lightweight Markdown viewer and editor for 64-bit Windows, developed by **PNBlance**. Read a document in preview mode or edit its source alongside a live preview. The **1.0.7** installer is approximately **2.47 MB** and uses the Microsoft Edge WebView2 Runtime installed on your system.
+X Markdown is a lightweight Markdown viewer and editor for 64-bit Windows, developed by **PNBlance**. Read a document in preview mode or edit its source alongside a live preview. The **1.0.8** installer is approximately **2.51 MB** and uses the Microsoft Edge WebView2 Runtime installed on your system.
 
 ## Quick start
 
-1. Download the [X Markdown 1.0.7 installer](./X-markdown-Setup.exe).
+**Install 1.0.8 manually for now.** Automatic updates still offer 1.0.7. Save your documents and close all earlier versions of X Markdown before upgrading.
+
+1. Download the [X Markdown 1.0.8 installer](./releases/1.0.8/X-Markdown-1.0.8-Setup.exe).
 2. Run the installer, choose an installation folder, then launch **X Markdown**.
 3. Press **Ctrl+O** to open a Markdown file, or start typing a new note. Press **F3** for a split view with live preview and **Ctrl+S** to save. **F2** shows the source, **F4** shows the preview, and **F5** re-reads the file from disk.
 
@@ -16,7 +18,7 @@ The editor checks the public Gitee and GitHub main branches about five seconds a
 
 The arrow beside Settings animates briefly the first time a version appears. Click to download. Click the progress ring or open View progress in About to check the size, average speed and download source. Click outside or press Esc to keep downloading in the background. Cancel download stops the transfer and removes partial files. An orange retry icon signals a failed download. A red warning indicates a failed integrity check. Click either icon to retry.
 
-A green check means the verified installer is ready. Install later, closing the prompt and Esc all keep the package for later. Skip this version deletes the package and mutes reminders for that version. Save your work and close other X Markdown windows before installing. Starting the upgraded app clears the downloaded package. Because 1.0.6 rotates the update signing key, users on 1.0.5 or earlier must install 1.0.6 manually; automatic checks resume from 1.0.6.
+A green check means the verified installer is ready. Choose Cancel, close the dialog or press Esc to keep the package. Click the check again to continue. Skip this version in Settings → About deletes the package and mutes reminders for that version. Starting the upgraded app clears the downloaded package.
 
 ## Project layout
 
@@ -46,7 +48,7 @@ csc /target:winexe /platform:x64 /optimize+ ^
   /r:build/app/Microsoft.Web.WebView2.Core.dll ^
   /r:build/app/Microsoft.Web.WebView2.WinForms.dll /r:System.Web.Extensions.dll /r:System.Net.Http.dll ^
   /resource:build/release.json,release.json /resource:desktop/update-public.xml,update-public.xml ^
-  /codepage:65001 desktop\EditorWindow.cs desktop\UpdateManager.cs
+  /codepage:65001 desktop\EditorWindow.cs desktop\UpdateManager.cs desktop\UpdateSession.cs
 ```
 
 `desktop/app.manifest` declares PerMonitorV2 DPI awareness. Without it Windows bitmap-stretches the 96 DPI window to the display scale (125%, for example), which blurs both the host and the preview.
@@ -60,7 +62,17 @@ light -sval -ext WixUIExtension -cultures:zh-CN -out build/XMarkdown.msi build/p
 
 `light` needs `-sval` because the install directory lives in the user profile, where the ICE38, ICE43, and ICE64 checks assume a per-machine install and report errors.
 
-Apply the installer styling with `desktop/installer/style-progress.ps1`, then embed the MSI in the setup executable under the resource name `XMarkdown.msi`. Distribute the resulting setup executable as `X-markdown-Setup.exe`; the file name carries no version.
+Style the MSI with `desktop/installer/style-progress.ps1`. Compile `desktop/Setup.cs`, `desktop/InstallWindow.cs`, `desktop/MsiProgress.cs` and `desktop/UpdateSession.cs` (`System.Web.Extensions.dll`) with `desktop/app.manifest`, the application icon and the embedded `XMarkdown.msi` resource. Starting in 1.0.8, the setup executable tracks Windows Installer progress and displays 100% only after success. For automatic updates, distribute the executable as `X-markdown-Setup.exe`.
+
+For local testing, run `./desktop/build-release.ps1 -Preview -Isolated -InstallerOnly`. For a standalone installer with a release date, run `./desktop/build-release.ps1 -Isolated -InstallerOnly`. Both commands leave the root installer unchanged and skip signing the update manifest. Use a test account or VM because preview and stable builds share an upgrade identity.
+
+### Updating in 1.0.8
+
+Confirm once in the app or standalone installer. Each editor prompts for unsaved changes in turn. All windows stay open until every document is ready. Cancelling any save or Save As stops the update, preserving unsaved edits and any saves already completed. Cancel keeps the package. Skip this version remains in Settings → About.
+
+Update leaves the editor closed. Update and restart reopens each file at its last saved path and restores window placement and view mode. Discarded edits are not restored. Discarded untitled documents reopen as blank windows. The installer keeps only temporary window metadata, without document contents. If elevation is cancelled or installation fails, setup attempts to reopen the windows it closed.
+
+Both the running editor and installer must support the 1.0.8 update flow. Save and close older windows manually. They cannot be restored automatically.
 
 ## Publishing updates
 

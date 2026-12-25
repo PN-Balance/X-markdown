@@ -438,11 +438,12 @@ body,#prefs kbd,#fileMenu kbd{font-family:-apple-system,BlinkMacSystemFont,"Sego
 :is(#updateDialog,#historyDialog)::backdrop {background:#10101865;backdrop-filter:blur(7px)}
 #updateDialog p {color:var(--muted);font-size:13px;line-height:1.6}
 #updateNotes {padding-left:20px;line-height:1.8;overflow-wrap:anywhere}
-#updateDialog .dialogActions {margin-top:18px;flex-wrap:wrap}
+#updateDialog .dialogActions {margin-top:18px;display:grid;grid-template-columns:repeat(3,1fr)}
+#updateDialog .dialogActions button {padding-inline:5px}
+#updateDialog #laterUpdate:focus-visible {outline:none;background:color-mix(in srgb,var(--accent) 13%,var(--panel))}
 .install-head,.transfer-line {display:flex;align-items:center;justify-content:space-between;gap:8px}
 .install-head h2 {margin:0}
 #closeUpdate {width:30px;height:30px;font:21px/1 sans-serif;padding:0;color:var(--muted)}
-#discardUpdate {margin-right:auto;border-color:transparent;color:var(--muted)}
 #downloadPanel,#updateNotice {
   inset:auto;margin:0;background:var(--panel);color:var(--ink);border:1px solid var(--line);
   border-radius:12px;box-shadow:0 8px 28px #0003;font-size:13px

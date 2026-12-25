@@ -57,6 +57,8 @@ static class DocumentFile {
 class EditorWindow : Form {
     UpdateManager updates;
     bool preparingUpdate;
+    System.IO.Pipes.NamedPipeServerStream updateChannel;
+    WindowSnapshot restore;
     readonly WebView2 web = new WebView2();
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
     readonly List<string> visits=new List<string>();
@@ -149,7 +151,27 @@ class EditorWindow : Form {
     [STAThread] static void Main(string[] args) {
         System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
         Application.EnableVisualStyles();
+        if(args.Length==2 && args[0]=="--restore-window"){
+            WindowSnapshot previous=null;
+            try{
+                previous=WindowSnapshot.Decode(args[1]);
+            }catch(FormatException){}catch(ArgumentException){}catch(InvalidDataException){}
+            var window=new EditorWindow(previous==null?null:previous.path);
+            if(previous!=null)window.RestoreWindow(previous);
+            Application.Run(window);
+            return;
+        }
         Application.Run(new EditorWindow(args.Length == 0 ? null : args[0]));
+    }
+    void RestoreWindow(WindowSnapshot previous){
+        restore=previous;
+        var area=Screen.FromPoint(new Point(previous.left,previous.top)).WorkingArea;
+        int w=Math.Min(area.Width,Math.Max(MinimumSize.Width,previous.width));
+        int h=Math.Min(area.Height,Math.Max(MinimumSize.Height,previous.height));
+        StartPosition=FormStartPosition.Manual;
+        SetBounds(Math.Max(area.Left,Math.Min(area.Right-w,previous.left)),
+            Math.Max(area.Top,Math.Min(area.Bottom-h,previous.top)),w,h);
+        if(previous.maximized)WindowState=FormWindowState.Maximized;
     }
     EditorWindow(string document) {
         initial = document;
@@ -164,6 +186,7 @@ class EditorWindow : Form {
         web.Dock = DockStyle.Fill; Controls.Add(web);
         watch.Tick += delegate { PollFile(); };
         watch.Start();
+        FormClosed+=delegate{closing=true;if(updateChannel!=null)updateChannel.Dispose();};
         Shown += async delegate {
             try {
                 string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"X Markdown","WebView");
@@ -201,10 +224,72 @@ class EditorWindow : Form {
             } catch(Exception ex){MessageBox.Show(ex.Message,Text);}
         };
     }
+    async void ListenForUpdate(){
+        int pid;
+        using(var process=System.Diagnostics.Process.GetCurrentProcess())pid=process.Id;
+        while(!closing && !IsDisposed){
+            bool commit=false;
+            try{
+                using(updateChannel=UpdateChannel.Listen(pid))
+                    commit=await UpdateChannel.Serve(updateChannel,PrepareForUpdate,CancelUpdatePrompt);
+            }catch(IOException){if(updateChannel==null)return;}catch(ObjectDisposedException){}
+            catch(UnauthorizedAccessException){return;}
+            catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);return;}
+            finally{
+                updateChannel=null;
+                if(preparingUpdate && !commit && !IsDisposed){
+                    web.Enabled=true;
+                    if(wasMinimized)WindowState=FormWindowState.Minimized;
+                    preparingUpdate=false;
+                }
+            }
+            if(commit && preparingUpdate && !IsDisposed){
+                closing=true;Close();return;
+            }
+        }
+    }
+    bool wasMinimized,updateCancelled;
+    void CancelUpdatePrompt(){
+        if(!preparingUpdate || IsDisposed)return;
+        updateCancelled=true;
+        if(pendingChoice==null)return;
+        Post(new {action="cancelUpdatePrompt"});
+        pendingChoice.TrySetResult(SaveChoice.Cancel);
+    }
+    async Task<WindowSnapshot> PrepareForUpdate(){
+        if(closing || pendingChoice!=null || preparingUpdate || !Enabled)return null;
+        preparingUpdate=true;
+        updateCancelled=false;
+        wasMinimized=WindowState==FormWindowState.Minimized;
+        var state=fullscreen?previousState:WindowState;
+        var rect=fullscreen?previousBounds:state==FormWindowState.Normal?Bounds:RestoreBounds;
+        var core=web.CoreWebView2;
+        // Freeze each editor before sampling it. Other windows can still be
+        // edited until their own turn in the save queue.
+        web.Enabled=false;
+        string view=json.Deserialize<string>(await core.ExecuteScriptAsync(
+            "document.querySelector('[data-mode][aria-pressed=true]').dataset.mode"));
+        if(updateCancelled)return null;
+        if(dirty){
+            web.Enabled=true;
+            if(wasMinimized)WindowState=FormWindowState.Normal;
+            Activate();
+            var choice=await Prompt();
+            if(choice==SaveChoice.Cancel)return null;
+            if(choice==SaveChoice.Save){
+                var text=await core.ExecuteScriptAsync("document.getElementById('source').value");
+                if(updateCancelled || !await Save(json.Deserialize<string>(text),false))return null;
+                Post(new {action="saved",path=path,name=Path.GetFileName(path),forUpdate=true,token=revision});
+            }else if(choice!=SaveChoice.Discard)return null;
+            web.Enabled=false;
+        }
+        return new WindowSnapshot{path=path,view=view,left=rect.Left,top=rect.Top,width=rect.Width,height=rect.Height,
+            maximized=state==FormWindowState.Maximized,minimized=wasMinimized};
+    }
     enum SaveChoice { Cancel, Save, Discard, SaveAs }
     TaskCompletionSource<SaveChoice> pendingChoice;
     async Task<SaveChoice> Prompt(bool conflict=false,bool missing=false,string error=null){
-        if(pendingChoice!=null)return SaveChoice.Cancel;
+        if(pendingChoice!=null || (preparingUpdate && updateCancelled))return SaveChoice.Cancel;
         pendingChoice=new TaskCompletionSource<SaveChoice>();
         try{Post(new {action="askSave",conflict,missing,error});return await pendingChoice.Task;}
         finally{pendingChoice=null;}
@@ -304,7 +389,7 @@ class EditorWindow : Form {
     }
     // Another program touched the file: reload when it is safe, otherwise just tell the page.
     void PollFile(){
-        if(path==null || closing || pendingChoice!=null)return;
+        if(path==null || closing || preparingUpdate || pendingChoice!=null)return;
         DateTime when; long size;
         try{ var info=new FileInfo(path); when=info.LastWriteTimeUtc; size=info.Length; }
         catch{ return; }
@@ -381,16 +466,8 @@ class EditorWindow : Form {
             if(action=="updateInstall"){
                 if(preparingUpdate || closing || pendingChoice!=null || updates==null)return;
                 if(!updates.CanInstall){updates.Expired();return;}
-                preparingUpdate=true;
-                try{
-                    if(System.Diagnostics.Process.GetProcessesByName("XMarkdown").Length>1){
-                        MessageBox.Show(this,"请先保存并关闭其他 X Markdown 窗口，再安装更新。",Text);
-                        return;
-                    }
-                    if(!await CanLeaveDocument((string)data["text"]))return;
-                    if(!updates.TryLaunch())return;
-                    closing=true;BeginInvoke(new Action(Close));
-                }finally{preparingUpdate=false;}
+                // Stay open until all windows have agreed to the same update.
+                updates.TryLaunch(data.ContainsKey("restart") && Convert.ToBoolean(data["restart"]));
                 return;
             }
             if(action=="fullscreen"){ToggleFullscreen();return;}
@@ -440,7 +517,23 @@ class EditorWindow : Form {
             if(action=="minimize"){WindowState=FormWindowState.Minimized;return;}
             if(action=="maximize"){if(fullscreen){ToggleFullscreen();return;}WindowState=WindowState==FormWindowState.Maximized?FormWindowState.Normal:FormWindowState.Maximized;return;}
             if(action=="close"){Close();return;}
-            if(action=="ready"){if(initial!=null){Open(Path.GetFullPath(initial));initial=null;}return;}
+            if(action=="ready"){
+                if(updateChannel==null)ListenForUpdate();
+                if(initial!=null){
+                    string file=initial;initial=null;
+                    try{Open(Path.GetFullPath(file));}
+                    catch(Exception){
+                        if(restore==null)throw;
+                        Post(new {action="restoreMissing",name=Path.GetFileName(file)});
+                    }
+                }
+                if(restore!=null){
+                    Post(new {action="restoreView",view=restore.view});
+                    if(restore.minimized)WindowState=FormWindowState.Minimized;
+                    restore=null;
+                }
+                return;
+            }
             if(action=="dirty"){dirty=true;return;}
             if(action=="feedback"){MessageBox.Show((string)data["message"],Text);return;}
             if(action=="browseDirectory"){
@@ -473,7 +566,7 @@ class EditorWindow : Form {
                 return;
             }
             string text=(string)data["text"];
-            if(pendingChoice!=null)return;
+            if(pendingChoice!=null || preparingUpdate)return;
             if(action=="navigate"||action=="openListed"){
                 int index=action=="navigate"?visitIndex+Convert.ToInt32(data["step"]):-1;
                 if(action=="navigate" && (index<0||index>=visits.Count))return;
