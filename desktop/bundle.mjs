@@ -1,12 +1,21 @@
-import {version} from './version.mjs';
+import {version,releaseDate} from './version.mjs';
 import {build} from 'esbuild';
 import fs from 'node:fs';
-const ui='build/app/ui';
+const app=process.argv.includes('--isolated')?'build/preview-app':'build/app';
+const ui=app+'/ui';
 fs.mkdirSync(ui+'/fonts',{recursive:true});
 for(const file of ['editor','highlight']){
   await build({entryPoints:['desktop/'+file+'.js'],bundle:true,minify:true,outfile:ui+'/'+file+'.js'});
 }
-const html=fs.readFileSync('desktop/index.template.html','utf8').replace('{{VERSION}}',version);
+if(releaseDate!==null && (!/^\d{4}-\d{2}-\d{2}$/.test(releaseDate) ||
+  new Date(releaseDate).toISOString().slice(0,10)!==releaseDate))throw Error('Invalid release date');
+const notes=fs.readFileSync('CHANGELOG.md','utf8').split(/^## /m).find(section=>section.split(/[\s（]/)[0]===version);
+const changes=notes?.split(/\r?\n/).filter(line=>line.startsWith('- ')).map(line=>line.slice(2));
+if(!changes?.length)throw Error('Missing release notes for '+version);
+fs.writeFileSync('build/release.json',JSON.stringify({version,releaseDate,changes}));
+fs.copyFileSync('CHANGELOG.md',ui+'/CHANGELOG.md');
+const html=fs.readFileSync('desktop/index.template.html','utf8').replace('{{VERSION}}',version)
+  .replace('{{RELEASE_DATE}}',releaseDate||'尚未发布');
 fs.copyFileSync('desktop/appearance.css',ui+'/appearance.css');
 fs.copyFileSync('desktop/resizer.js',ui+'/resizer.js');
 
@@ -28,5 +37,5 @@ for(const entry of fs.readdirSync('node_modules',{withFileTypes:true})){
     }
   }
 }
-fs.writeFileSync('build/app/ThirdPartyNotices.txt',notices.join('\n\n'));
+fs.writeFileSync(app+'/ThirdPartyNotices.txt',notices.join('\n\n'));
 

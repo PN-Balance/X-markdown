@@ -1,3 +1,7 @@
+import math from './math.mjs';
+import {installUpdates} from './updates.js';
+import {createOutline,headingSlug} from './outline.mjs';
+import {installHeadingSizes} from './heading-sizes.mjs';
 import {layoutGitHistory} from './git-history.js';
 import './dividers.js';
 import DOMPurify from 'dompurify';
@@ -24,31 +28,30 @@ parser.renderer.rules.task_checkbox=(tokens,i)=>{
 };
 // Raw document HTML may use presentation elements only. Editor-generated controls stay separate.
 const safeTags=['p','div','span','section','article','aside','br','hr','strong','b','em','i','u','s','del','ins','small','sub','sup','kbd','code','pre','mark','blockquote','ul','ol','li','table','thead','tbody','tr','td','th','details','summary','figure','figcaption','a','img','h1','h2','h3','h4','h5','h6'];
-const htmlPolicy={ALLOWED_TAGS:safeTags,ALLOWED_ATTR:['href','src','alt','title','colspan','rowspan','open','align','width','height'],ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false};
-parser.renderer.rules.html_block=(tokens,i)=>DOMPurify.sanitize(tokens[i].content,htmlPolicy);
+// Keep document identifiers separate from editor controls, including in exported HTML.
+const rawHTML=DOMPurify(window);
+rawHTML.addHook('beforeSanitizeAttributes',node=>{
+  if(node.nodeType!==Node.ELEMENT_NODE)return;
+  const id=node.getAttribute('id')||(node.tagName==='A' && node.getAttribute('name'));
+  if(id)node.setAttribute('id','xmd-anchor-'+id);
+  else node.removeAttribute('id');
+});
+const htmlPolicy={ALLOWED_TAGS:safeTags,ALLOWED_ATTR:['id','href','src','alt','title','colspan','rowspan','open','align','width','height'],ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false};
+parser.renderer.rules.html_block=(tokens,i)=>rawHTML.sanitize(tokens[i].content,htmlPolicy);
 parser.renderer.rules.html_inline=(tokens,i)=>{
   const raw=tokens[i].content, match=/^<(\/?)([a-z][a-z0-9]*)\b/i.exec(raw);
   if(!match||!safeTags.includes(match[2].toLowerCase()))return '';
   if(match[1])return '</'+match[2].toLowerCase()+'>';
-  const safe=DOMPurify.sanitize(raw,htmlPolicy);
+  const safe=rawHTML.sanitize(raw,htmlPolicy);
   return safe.replace(/<\/[a-z0-9]+>$/i,'');
 };
 const enabled = id => el(id).checked;
-parser.inline.ruler.before('escape','math',(state,silent)=>{
-  const start=state.pos;
-  if (state.src[start]!=='$') return false;
-  const delimiter=state.src.startsWith('$$',start)?'$$':'$';
-  const end=state.src.indexOf(delimiter,start+delimiter.length);
-  if(end<=start+delimiter.length) return false;
-  if(!silent){
-    const token=state.push('formula','span',0);
-    token.content=state.src.slice(start+delimiter.length,end);
-    token.block=delimiter.length===2;
+parser.use(math);
+parser.core.ruler.after('block','heading-lines',state=>{
+  for(const token of state.tokens){
+    if(token.type==='heading_open' && token.map)token.attrSet('data-source-line',token.map[0]);
   }
-  state.pos=end+delimiter.length;
-  return true;
 });
-parser.renderer.rules.formula=(tokens,i)=>'<span class="formula" data-block="'+tokens[i].block+'">'+parser.utils.escapeHtml(tokens[i].content)+'</span>';
 const libraries=new Map();
 function load(name){
   if(!libraries.has(name)) libraries.set(name,new Promise((resolve,reject)=>{
@@ -136,9 +139,62 @@ async function enhance(root){
     }catch{node.title='无法渲染，已显示源码';}
   }
 }
-const headingTargets=new Map();
-function headingSlug(text){
-  return text.trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M}_\s-]/gu,'').replace(/\s/g,'-');
+function reveal(target){
+  for(let node=target.parentElement;node && node!==preview;node=node.parentElement){
+    if(node.tagName==='DETAILS')node.open=true;
+  }
+  target.scrollIntoView({block:'start'});
+}
+const outline=createOutline(el('outline'),heading=>{
+  if(mode==='source' && heading.hasAttribute('data-source-line')){
+    let offset=taskBodyStart;
+    for(let n=Number(heading.dataset.sourceLine);n>0;n--)offset=source.value.indexOf('\n',offset)+1;
+    source.focus();
+    source.setSelectionRange(offset,offset);
+    // Position the caret even when long lines wrap.
+    const before=source.value.slice(0,offset);
+    const mirror=document.createElement('div');
+    const style=getComputedStyle(source);
+    Object.assign(mirror.style,{position:'absolute',visibility:'hidden',whiteSpace:style.whiteSpace,
+      overflowWrap:style.overflowWrap,font:style.font,lineHeight:style.lineHeight,width:source.clientWidth+'px',
+      padding:style.padding,boxSizing:'border-box',tabSize:style.tabSize});
+    mirror.textContent=before+'|';
+    document.body.append(mirror);
+    source.scrollTop=mirror.offsetHeight-parseFloat(style.lineHeight)-parseFloat(style.paddingBlockEnd);
+    mirror.remove();
+  }else{
+    if(mode==='source'){
+      const id=heading.id;
+      view('split');
+      heading=document.getElementById(id);
+    }
+    if(heading)reveal(heading);
+  }
+  if(matchMedia('(max-width:760px)').matches&&!el('sidebar').hidden)el('outlineToggle').click();
+});
+function indexDocument(){
+  const targets=new Map();
+  for(const node of preview.querySelectorAll('[id^="xmd-anchor-"]')){
+    if(node.matches('a:empty') && node.parentElement.matches('p') && node.parentElement.childNodes.length===1)
+      node.parentElement.classList.add('anchor-line');
+    const key=node.id.slice('xmd-anchor-'.length);
+    if(!targets.has(key))targets.set(key,node);
+    else node.removeAttribute('id');
+  }
+  const rows=outline.update([...preview.querySelectorAll('h1,h2,h3,h4,h5,h6')]);
+  const headings=new Map();
+  for(const {heading,slug} of rows){
+    if(!heading.id)heading.id='xmd-heading-'+slug;
+    headings.set(slug,heading);
+  }
+  // Resolve once so the same fragments also work in the standalone HTML export.
+  for(const link of preview.querySelectorAll('a[href^="#"]')){
+    let name=link.getAttribute('href').slice(1);
+    if(!name)continue;
+    try{name=decodeURIComponent(name);}catch{continue;}
+    const target=targets.get(name)||headings.get(name)||headings.get(headingSlug(name));
+    if(target)link.setAttribute('href','#'+encodeURIComponent(target.id));
+  }
 }
 preview.addEventListener('click',event=>{
   const link=event.target.closest('a[href^="#"]');
@@ -147,8 +203,8 @@ preview.addEventListener('click',event=>{
   let name=link.hash.slice(1);
   try{name=decodeURIComponent(name);}catch{return;}
   if(!name){el('preview').scrollTop=0;return;}
-  const target=preview.querySelector('#'+CSS.escape(name))||headingTargets.get(name)||headingTargets.get(headingSlug(name));
-  if(target)target.scrollIntoView({block:'start'});
+  const target=preview.querySelector('#'+CSS.escape(name));
+  if(target)reveal(target);
 });
 let renderedTaskSource='',taskBodyStart=0;
 preview.addEventListener('change',event=>{
@@ -187,7 +243,7 @@ function render(force=false){
   const text=source.value;
   parser.set({breaks:enabled('breaks')});
   el('count').textContent=text.split('\n').length+' 行';
-  if(mode==='source'&&force!==true) return;
+  if(mode==='source' && force!==true && el('sidebar').hidden)return;
   const front=enabled('metadata') && /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(text);
   renderedTaskSource=text;
   taskBodyStart=front?front[0].length:0;
@@ -196,16 +252,8 @@ function render(force=false){
     const details=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre');
     summary.textContent='文档属性';pre.textContent=front[1];details.append(summary,pre);preview.prepend(details);
   }
-  headingTargets.clear();
-  el('outline').replaceChildren(...Array.from(preview.querySelectorAll('h1,h2,h3,h4,h5,h6'),heading=>{
-    const base=headingSlug(heading.textContent);
-    let name=base, suffix=0;
-    while(headingTargets.has(name))name=base+'-'+(++suffix);
-    headingTargets.set(name,heading);
-    heading.id='xmd-heading-'+name;
-    const button=document.createElement('button');button.textContent=heading.textContent;
-    button.onclick=()=>heading.scrollIntoView();return button;
-  }));
+  indexDocument();
+  if(mode==='source'&&force!==true)return;
   preview.querySelectorAll('pre > code').forEach(codeHeader);
   renderCompletion=enhance(preview);
 }
@@ -227,8 +275,13 @@ const send=(action)=>chrome.webview.postMessage({action,text:source.value,versio
 el('closeFile').onclick=()=>send('closeFile');
 el('openFile').onclick=()=>send('open');el('save').onclick=()=>send('save');
 el('settings').onclick=()=>el('prefs').showModal();
-el('outlineToggle').onclick=()=>{el('sidebar').hidden=!el('sidebar').hidden;el('outlineToggle').setAttribute('aria-pressed',!el('sidebar').hidden)};
+el('outlineToggle').onclick=()=>{
+  el('sidebar').hidden=!el('sidebar').hidden;
+  el('outlineToggle').setAttribute('aria-pressed',!el('sidebar').hidden);
+  if(mode==='source'&&!el('sidebar').hidden)render();
+};
 for(const box of document.querySelectorAll('#prefs input[type=checkbox]')){
+  if(box.id==='autoUpdates')continue;
   if(box.id==='showStatusBar'){
     const apply=()=>{document.documentElement.toggleAttribute('data-status-bar',box.checked);};
     box.checked=localStorage.getItem(box.id)==='on';
@@ -250,16 +303,28 @@ source.addEventListener('input',()=>{
 chrome.webview.addEventListener('message',({data})=>{
   if(data.action==='askSave'){
     const dialog=el('changes');
+    const name=el('filename').textContent||'未命名文档';
+    const discard=dialog.querySelector('[value=discard]');
     dialog.returnValue='cancel';
-    el('changesText').textContent=(el('filename').textContent||'未命名文档')+' 有未保存的修改。';
+    dialog.querySelector('[value=saveAs]').hidden=!data.conflict;
+    discard.hidden=data.missing;
+    discard.textContent=data.conflict?'重新载入':'不保存';
+    dialog.querySelector('[value=save]').textContent=data.conflict?(data.missing?'重新创建':'覆盖'):'保存';
+    el('changesTitle').textContent=data.conflict?(data.missing?'原文件已移走或删除':'文件已被外部修改'):'保存修改？';
+    el('changesText').textContent=data.conflict
+      ? data.missing ? name+' 已不在原位置。可以另存为新文件，或在原位置重新创建。'
+        : name+' 的磁盘内容已变更。另存为可保留两个版本。重新载入会放弃当前编辑，覆盖会替换磁盘内容。'
+      : name+' 有未保存的修改。';
     dialog.showModal();return;
   }
   if(data.action==='closed'){
+    outline.reset();
     docFolder=false;
     source.value='';version++;clearTimeout(timer);el('filename').textContent='';el('status').textContent='';
     view('split');render();source.focus();return;
   }
   if(data.action==='load'){
+    if(!data.external)outline.reset();
     docFolder=data.dir===true;
     docToken=data.token||0;
     if(data.external){
@@ -272,9 +337,16 @@ chrome.webview.addEventListener('message',({data})=>{
     source.value=data.text;version++;el('filename').textContent=data.name;el('status').textContent='';view('preview',true);return;
   }
   if(data.action==='external'){el('status').textContent='文件已被外部修改';return;}
-  if(data.action==='saved' && data.version===version){el('filename').textContent=data.name;el('status').textContent=''}
+  if(data.action==='saved'){
+    el('filename').textContent=data.name;
+    if(data.version===version)el('status').textContent='';
+    if(!docFolder || docToken!==data.token){
+      docFolder=true;docToken=data.token;render();
+    }
+  }
 });
 document.addEventListener('keydown',event=>{
+  if(el('updateDialog').open || el('historyDialog').open)return;
   const panelButton = {F6:'recent', F7:'favorites', F8:'browse'}[event.key];
   if(event.key==='F5' && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey){
     event.preventDefault();
@@ -322,6 +394,7 @@ for(const [from,to] of [[source,el('preview')],[el('preview'),source]]){
 }
 render();
 chrome.webview.postMessage({action:'ready'});
+installUpdates(source);
 
 document.querySelectorAll('[data-window]').forEach(button=>{
   button.onclick=()=>button.dataset.window==='fullscreen'?transitionFullscreen():chrome.webview.postMessage({action:button.dataset.window});
@@ -365,10 +438,12 @@ for(const [id,initial] of Object.entries({immersiveView:'preview',theme:'system'
   }localStorage.setItem(id,el(id).value);appearance();if(['theme','accent','background','foreground'].includes(id))render();};
 }
 for(const button of document.querySelectorAll('.palette')){
+  const colors=button.dataset.colors.split(',');
+  ['accent','bg','ink'].forEach((key,index)=>button.style.setProperty('--swatch-'+key,colors[index]));
   button.onclick=()=>{
     el('theme').value='custom';
     localStorage.setItem('theme','custom');
-    button.dataset.colors.split(',').forEach((value,index)=>{
+    colors.forEach((value,index)=>{
       const id=['accent','background','foreground'][index];
       el(id).value=value.toUpperCase();
       localStorage.setItem(id,value);
@@ -431,6 +506,7 @@ for(const id of ['theme','fontSize','readWidth','immersiveView']){
     group.append(button);
   }
 }
+installHeadingSizes();
 appearance();
 function transitionFullscreen(){
   if(document.body.classList.contains('transitioning'))return;
@@ -455,6 +531,7 @@ chrome.webview.addEventListener('message',({data})=>{
   }
 });
 document.addEventListener('keydown',event=>{
+  if(el('updateDialog').open || el('historyDialog').open)return;
   if(event.key==='F11'||(event.key==='Escape'&&isFullscreen&&!el('prefs').open)){
     event.preventDefault();if(!event.repeat)transitionFullscreen();
   }

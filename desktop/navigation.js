@@ -139,6 +139,12 @@ export function installNavigation({source,preview,preparePrint}){
     doc.head.insertAdjacentHTML('afterbegin','<meta charset="utf-8">');
     const style=doc.createElement('style');
     style.textContent='body{max-width:850px;margin:3em auto;padding:0 24px;font:16px/1.75 "Segoe UI",sans-serif}pre{white-space:pre-wrap;background:#f2f2f5;padding:12px}table{border-collapse:collapse}td,th{border:1px solid #aaa;padding:4px 10px}img,svg{max-width:100%}.code-bar{color:#666;font-size:.85em}';doc.head.append(style);doc.body.append(copy);
+    const theme=getComputedStyle(document.documentElement);
+    copy.style.fontSize=getComputedStyle(preview).fontSize;
+    for(let level=1;level<=6;level++){
+      const size=theme.getPropertyValue('--h'+level+'-size');
+      style.textContent+='h'+level+'{font-size:'+size+';line-height:1.4}';
+    }
     post('outputHtml',{html:'<!doctype html>'+doc.documentElement.outerHTML});
   }
   function showMenu(x,y,container){

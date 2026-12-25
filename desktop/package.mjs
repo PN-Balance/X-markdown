@@ -12,7 +12,7 @@ function tree(dir){
     return '<Component Id="c_'+id+'" Guid="*" Win64="yes"><File Id="'+id+'" Source="'+p+'" KeyPath="yes"/>'+reg+'</Component>';
   }).join('');
 }
-const files=tree('build/app');
+const files=tree(process.argv.includes('--isolated')?'build/preview-app':'build/app');
 // The first stable release replaces the 1.0.0–1.0.3 preview installers.
 const upgradePolicy = version === '1.0.0'
   ? '<Upgrade Id="C79489C7-75BA-4E36-AC1B-63A424D168BE"><UpgradeVersion Maximum="1.0.3" IncludeMaximum="yes" Property="OLDXMARKDOWN"/><UpgradeVersion Minimum="1.0.3" IncludeMinimum="no" OnlyDetect="yes" Property="NEWERXMARKDOWN"/></Upgrade><Condition Message="A newer version is installed.">Installed OR NOT NEWERXMARKDOWN</Condition><InstallExecuteSequence><RemoveExistingProducts After="InstallInitialize"/></InstallExecuteSequence>'
