@@ -16,6 +16,19 @@ using Microsoft.Web.WebView2.WinForms;
 // Keep a fingerprint of the exact bytes read, including BOM and line endings.
 // Timestamps alone miss rapid edits and replacements with the same length.
 static class DocumentFile {
+    public static string SaveError(Exception ex){
+        if(ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+            return "文件可能为只读，或当前账户没有写入权限。";
+        if(ex is DirectoryNotFoundException || ex is DriveNotFoundException)
+            return "找不到目标文件夹或驱动器。";
+        if(ex is PathTooLongException)return "文件路径过长，请使用更短的名称或路径。";
+        if(ex is EncoderFallbackException)return "当前文件编码无法保存部分字符。";
+        switch(ex.HResult & 0xffff){
+            case 32: case 33: return "文件正被其他程序占用，请解除占用后重试。";
+            case 39: case 112: return "磁盘空间不足，请释放空间或选择其他驱动器。";
+            default: return ex.Message;
+        }
+    }
     public static string Fingerprint(byte[] bytes){
         using(var hash=SHA256.Create())return Convert.ToBase64String(hash.ComputeHash(bytes));
     }
@@ -190,10 +203,10 @@ class EditorWindow : Form {
     }
     enum SaveChoice { Cancel, Save, Discard, SaveAs }
     TaskCompletionSource<SaveChoice> pendingChoice;
-    async Task<SaveChoice> Prompt(bool conflict=false,bool missing=false){
+    async Task<SaveChoice> Prompt(bool conflict=false,bool missing=false,string error=null){
         if(pendingChoice!=null)return SaveChoice.Cancel;
         pendingChoice=new TaskCompletionSource<SaveChoice>();
-        try{Post(new {action="askSave",conflict=conflict,missing=missing});return await pendingChoice.Task;}
+        try{Post(new {action="askSave",conflict,missing,error});return await pendingChoice.Task;}
         finally{pendingChoice=null;}
     }
     async Task<bool> CanLeaveDocument(string text){
@@ -316,11 +329,23 @@ class EditorWindow : Form {
                 asNew=false;
             }
             bool same=String.Equals(next,path,StringComparison.OrdinalIgnoreCase);
-            string current;
-            if(DocumentFile.TryWrite(next,content,encoding,same,expected,out current)){
-                diskVersion=current;
-                if(!same){folder=Path.GetDirectoryName(next);revision++;}
-                path=next;dirty=false;Text=Path.GetFileName(path)+" · X Markdown";Remember();return true;
+            string current=null, failure=null;
+            try{
+                if(DocumentFile.TryWrite(next,content,encoding,same,expected,out current)){
+                    diskVersion=current;
+                    if(!same){folder=Path.GetDirectoryName(next);revision++;}
+                    path=next;dirty=false;Text=Path.GetFileName(path)+" · X Markdown";Remember();return true;
+                }
+            }catch(Exception ex){
+                if(!(ex is IOException || ex is UnauthorizedAccessException ||
+                     ex is System.Security.SecurityException || ex is ArgumentException || ex is NotSupportedException))throw;
+                failure=DocumentFile.SaveError(ex);
+            }
+            if(failure!=null){
+                var retry=await Prompt(error:failure);
+                if(retry==SaveChoice.SaveAs)asNew=true;
+                else if(retry!=SaveChoice.Save)return false;
+                continue;
             }
             var answer=await Prompt(true,current==null);
             if(answer==SaveChoice.Discard){Reload(true);return false;}

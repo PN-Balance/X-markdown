@@ -28,6 +28,25 @@ class DocumentFileTests {
         Check(!DocumentFile.TryWrite(file,"next",utf8,true,current,out external) && external==null,"deleted");
         Check(!File.Exists(file),"no automatic recreation");
         Check(DocumentFile.TryWrite(file,"next",utf8,true,null,out current),"confirmed recreation");
+        baseline=current;
+        File.SetAttributes(file,FileAttributes.ReadOnly);
+        try{
+            DocumentFile.TryWrite(file,"retry",utf8,true,baseline,out current);
+            throw new Exception("read-only write unexpectedly succeeded");
+        }catch(UnauthorizedAccessException ex){
+            Check(DocumentFile.SaveError(ex).Contains("只读"),"read-only explanation");
+        }finally{File.SetAttributes(file,FileAttributes.Normal);}
+        Check(File.ReadAllText(file)=="next","read-only failure keeps original");
+        using(File.Open(file,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
+            try{
+                DocumentFile.TryWrite(file,"retry",utf8,true,baseline,out current);
+                throw new Exception("locked write unexpectedly succeeded");
+            }catch(IOException ex){
+                Check(DocumentFile.SaveError(ex).Contains("占用"),"locked explanation");
+            }
+        }
+        Check(DocumentFile.TryWrite(file,"retry",utf8,true,baseline,out current),"retry after release");
+        Check(File.ReadAllText(file)=="retry","retry saved changes");
         Check(Directory.GetFiles(".","*.tmp").Length==0,"temporary files cleaned up");
     }
 }

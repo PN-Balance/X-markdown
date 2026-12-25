@@ -22,7 +22,7 @@ test('signed updates, fallback, conflict detection, deferred install and cleanup
   }
 });
 
-test('Windows document saves detect conflicts, preserve both copies and handle deletion',{
+test('Windows saves handle conflicts, deletion, read-only files and retries after unlocking',{
   skip:ready?false:'Requires .NET Framework and WebView2 assemblies in build/app'
 },()=>{
   const dir=mkdtempSync(join(tmpdir(),'xmarkdown-test-'));

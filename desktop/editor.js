@@ -2,6 +2,7 @@ import math from './math.mjs';
 import {installUpdates} from './updates.js';
 import {createOutline,headingSlug} from './outline.mjs';
 import {installHeadingSizes} from './heading-sizes.mjs';
+import {installSourceEditing} from './source-editing.mjs';
 import {layoutGitHistory} from './git-history.js';
 import './dividers.js';
 import DOMPurify from 'dompurify';
@@ -292,6 +293,7 @@ for(const box of document.querySelectorAll('#prefs input[type=checkbox]')){
   box.checked=localStorage.getItem(box.id)!=='off';
   box.onchange=()=>{localStorage.setItem(box.id,box.checked?'on':'off');render();};
 }
+installSourceEditing(source,el('wrapSelection'));
 source.addEventListener('input',()=>{
   version++;
   clearTimeout(timer);
@@ -306,15 +308,26 @@ chrome.webview.addEventListener('message',({data})=>{
     const name=el('filename').textContent||'未命名文档';
     const discard=dialog.querySelector('[value=discard]');
     dialog.returnValue='cancel';
-    dialog.querySelector('[value=saveAs]').hidden=!data.conflict;
-    discard.hidden=data.missing;
+    const failed=!!data.error;
+    dialog.querySelector('[value=saveAs]').hidden=!data.conflict && !failed;
+    discard.hidden=data.missing || failed;
     discard.textContent=data.conflict?'重新载入':'不保存';
-    dialog.querySelector('[value=save]').textContent=data.conflict?(data.missing?'重新创建':'覆盖'):'保存';
-    el('changesTitle').textContent=data.conflict?(data.missing?'原文件已移走或删除':'文件已被外部修改'):'保存修改？';
-    el('changesText').textContent=data.conflict
-      ? data.missing ? name+' 已不在原位置。可以另存为新文件，或在原位置重新创建。'
-        : name+' 的磁盘内容已变更。另存为可保留两个版本。重新载入会放弃当前编辑，覆盖会替换磁盘内容。'
-      : name+' 有未保存的修改。';
+    const save=dialog.querySelector('[value=save]');
+    const title=el('changesTitle'),text=el('changesText');
+    if(failed){
+      title.textContent='无法保存文件';
+      text.textContent=data.error+'\n当前编辑内容已保留，可以重试或另存为。';
+      save.textContent='重试';
+    }else if(data.conflict){
+      title.textContent=data.missing?'原文件已移走或删除':'文件已被外部修改';
+      text.textContent=data.missing ? name+' 已不在原位置。可以另存为新文件，或在原位置重新创建。'
+        : name+' 的磁盘内容已变更。另存为可保留两个版本。重新载入会放弃当前编辑，覆盖会替换磁盘内容。';
+      save.textContent=data.missing?'重新创建':'覆盖';
+    }else{
+      title.textContent='保存修改？';
+      text.textContent=name+' 有未保存的修改。';
+      save.textContent='保存';
+    }
     dialog.showModal();return;
   }
   if(data.action==='closed'){
@@ -532,6 +545,7 @@ chrome.webview.addEventListener('message',({data})=>{
 });
 document.addEventListener('keydown',event=>{
   if(el('updateDialog').open || el('historyDialog').open)return;
+  if(el('changes').open)return;
   if(event.key==='F11'||(event.key==='Escape'&&isFullscreen&&!el('prefs').open)){
     event.preventDefault();if(!event.repeat)transitionFullscreen();
   }
