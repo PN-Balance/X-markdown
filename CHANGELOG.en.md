@@ -1,5 +1,13 @@
 # X Markdown changelog
 
+## 1.0.6
+
+2026-12-25
+
+- Refine automatic update checks: check after each launch, at most once per hour when relaunching; while running, the interval grows from 15 minutes to 24 hours.
+- Retry failed checks after 5 minutes, 15 minutes, 1 hour and 4 hours. Upgrading to a new version resets the last check time.
+- Rotate the update signing key. Users on 1.0.5 must install this release manually; automatic checks resume from 1.0.6.
+
 ## 1.0.5
 
 2026-12-25

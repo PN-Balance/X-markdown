@@ -1,6 +1,6 @@
+import {CHECK_INTERVALS,RETRY_INTERVALS,intervalAt,resetForVersion,startupDelay} from './update-schedule.mjs';
 const el=id=>document.getElementById(id);
 const post=(action,extra={})=>chrome.webview.postMessage({action,...extra});
-const day=24*60*60*1000;
 function formatSize(bytes){
   if(bytes<1024)return bytes+' B';
   return bytes<1048576?(bytes/1024).toFixed(1)+' KB':(bytes/1048576).toFixed(2)+' MB';
@@ -78,9 +78,11 @@ export function installUpdates(source){
     noticeTimer=setTimeout(hideNotice,3000);
   }
   let state='restoring',release,percent=0,message='',manual=false,requested=false;
-  let timer,notifyTimer;
+  let timer,notifyTimer,awaitingCheck=false,normalStage=0,retryStage=0;
   auto.checked=localStorage.autoUpdates!=='off';
+  resetForVersion(localStorage,el('appVersion').textContent.trim());
   const timestamp=()=>Number(localStorage.lastUpdateCheck)||0;
+  const lastAttempt=()=>Math.max(Number(localStorage.lastUpdateAttempt)||0,timestamp());
   const muted=()=>release && localStorage.skippedVersion===release.version;
   function quiet(){icon.classList.remove('announce');clearTimeout(notifyTimer);}
   icon.addEventListener('pointerenter',quiet);
@@ -123,12 +125,24 @@ export function installUpdates(source){
     el('updateStatus').textContent=status||'正在读取版本信息…';
     el('updateStatus').title=timestamp()?'上次检查 '+new Date(timestamp()).toLocaleString():'';
   }
-  function schedule(){
+  function scheduleStartup(){
     clearTimeout(timer);
     if(!auto.checked)return;
-    const elapsed=Date.now()-timestamp();
-    const delay=elapsed<0?0:Math.max(0,day-elapsed);
-    timer=setTimeout(()=>checkNow(false),Math.max(5000,delay));
+    timer=setTimeout(()=>checkNow(false),startupDelay(lastAttempt(),Date.now()));
+  }
+  function scheduleNormal(){
+    clearTimeout(timer);
+    if(!auto.checked)return;
+    const delay=intervalAt(normalStage,CHECK_INTERVALS);
+    normalStage=Math.min(normalStage+1,CHECK_INTERVALS.length-1);
+    timer=setTimeout(()=>checkNow(false),delay);
+  }
+  function scheduleRetry(){
+    clearTimeout(timer);
+    if(!auto.checked)return;
+    const delay=intervalAt(retryStage,RETRY_INTERVALS);
+    retryStage=Math.min(retryStage+1,RETRY_INTERVALS.length-1);
+    timer=setTimeout(()=>checkNow(false),delay);
   }
   function checkNow(byUser){
     if(!byUser && !auto.checked)return;
@@ -136,16 +150,14 @@ export function installUpdates(source){
       if(!byUser)timer=setTimeout(()=>checkNow(false),60000);
       return;
     }
-    const elapsed=Date.now()-timestamp();
-    if(!byUser && elapsed>=0 && elapsed<day){schedule();return;}
     clearTimeout(timer);
-    manual=byUser;
+    manual=byUser;awaitingCheck=true;
     state='checking';message='';display();
     post('updateCheck');
   }
   auto.onchange=()=>{
     localStorage.autoUpdates=auto.checked?'on':'off';
-    display();schedule();
+    display();scheduleStartup();
   };
   check.onclick=()=>checkNow(true);
   skip.onclick=()=>{
@@ -191,6 +203,10 @@ export function installUpdates(source){
     if(state==='downloading')details.update(data);
     else details.close();
     if(data.date)el('releaseDate').textContent=data.date;
+    if(awaitingCheck){
+      localStorage.lastUpdateAttempt=Date.now();
+      awaitingCheck=false;
+    }
     if(data.checkedOk)localStorage.lastUpdateCheck=Date.now();
     if(manual && data.checkedOk && muted())localStorage.removeItem('skippedVersion');
     display();
@@ -198,8 +214,10 @@ export function installUpdates(source){
       if(state==='retry'||state==='invalid')showFailure();
       if(requested && state==='ready')promptInstall();
       requested=false;manual=false;
-      if(restored || data.checkedOk)schedule();
-      else if(auto.checked)timer=setTimeout(()=>checkNow(false),day);
+      if(restored)scheduleStartup();
+      else if(data.checkedOk){retryStage=0;scheduleNormal();}
+      else if(state==='offline'||state==='blocked')scheduleRetry();
+      else scheduleNormal();
     }
   });
   const history=el('historyDialog');
